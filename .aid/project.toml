@@ -1,6 +1,7 @@
 [project]
 id = "ai-dispatch"
 profile = "production"
+stage = "stable"
 team = "dev"
 language = "rust"
 verify = "scripts/remote-test.sh -- --bin aid"

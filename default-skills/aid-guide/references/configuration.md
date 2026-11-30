@@ -74,8 +74,10 @@ Set exactly one of `keychain_service` or `ant_profile`; `keychain_account` is
 rejected without `keychain_service`. `ant_profile` must match `[A-Za-z0-9._-]+`
 and must not start with `-` or `.`. At launch aid resolves `ant` to an absolute path
 on `PATH` and checks that `configs/<profile>.json` exists in the ant config
-directory (`$ANTHROPIC_CONFIG_DIR`, else `~/.config/anthropic`). It does not read
-the token. The helper is `ANTHROPIC_CONFIG_DIR='<dir>' '<ant>' auth print-credentials
+directory (`$ANTHROPIC_CONFIG_DIR`, else `~/.config/anthropic` under the operator
+home from `HOME` or passwd). It does not read the token. Only absolute `PATH`
+entries are searched; `ANTHROPIC_CONFIG_DIR` must be absolute; launch is refused
+when either path contains a `'`, carriage return or newline. The helper is `ANTHROPIC_CONFIG_DIR='<dir>' '<ant>' auth print-credentials
 --access-token --profile <profile>`. The directory is pinned because tasks run with an
 isolated HOME. `ant` refreshes an expired access token itself. When the refresh
 token expires, the helper fails and Claude Code stops with an apiKeyHelper error;
@@ -94,8 +96,7 @@ agent's shell, can still invoke the same keychain command and read the password.
 The helper does not isolate the keychain from same-user processes.
 
 Route children scrub `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`,
-`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`,
-`ANTHROPIC_PROFILE` and `ANTHROPIC_CONFIG_DIR`,
+`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY`,
 including inherited and explicitly forwarded values, so the helper key is used
 with Anthropic's API. Routes also pass `--setting-sources ""` to disable
 user, project and local settings sources. Only their `permissions` objects are

@@ -9,7 +9,7 @@ pub(super) fn helper_command(profile: &str) -> Result<String> {
         profile,
         std::env::var_os("PATH"),
         std::env::var_os("ANTHROPIC_CONFIG_DIR"),
-        std::env::var_os("HOME"),
+        crate::agent::home_isolation::resolve_real_home().ok().map(Into::into),
     )
 }
 
@@ -55,7 +55,7 @@ fn config_dir(config_env: Option<OsString>, home: Option<OsString>) -> Result<Pa
     let home = home
         .map(PathBuf::from)
         .filter(|home| home.is_absolute())
-        .context("ant_profile route needs an absolute HOME to locate ~/.config/anthropic")?;
+        .context("ant_profile route needs the operator home (HOME or passwd) to locate ~/.config/anthropic")?;
     Ok(home.join(".config/anthropic"))
 }
 

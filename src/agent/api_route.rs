@@ -82,7 +82,7 @@ pub(crate) fn reject_container(agent: &dyn Agent, container: bool) -> Result<()>
         && container
     {
         anyhow::bail!(
-            "route {} does not support --container: its apiKeyHelper requires the host keychain",
+            "route {} does not support --container: its apiKeyHelper requires host credentials",
             route.id
         );
     }
@@ -96,6 +96,8 @@ pub(crate) const ROUTE_ENV_REMOVALS: &[&str] = &[
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_PROFILE",
+    "ANTHROPIC_CONFIG_DIR",
 ];
 
 fn scrub_env(cmd: &mut Command) {

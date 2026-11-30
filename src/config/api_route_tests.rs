@@ -89,3 +89,43 @@ fn keychain_identifiers_accept_only_safe_word_characters() {
 fn unsupported_over_budget_numeric_value_is_not_a_default() {
     assert!(crate::config::parse_config(&document("over_budget = 0")).is_err());
 }
+
+fn ant_document(extra: &str) -> String {
+    format!(
+        "[[api_route]]\nid = 'claude-api-meet'\nagent = 'claude'\n\
+        ant_profile = 'default'\nmonthly_budget_usd = 200\n{extra}"
+    )
+}
+
+#[test]
+fn ant_profile_route_parses_without_keychain() {
+    let config = crate::config::parse_config(&ant_document("")).unwrap();
+    let route = &config.api_route[0];
+    assert_eq!(route.ant_profile.as_deref(), Some("default"));
+    assert!(route.keychain_service.is_none());
+}
+
+#[test]
+fn credential_source_must_be_exactly_one() {
+    let both = ant_document("keychain_service = 'aid-anthropic-api'");
+    let neither = ant_document("").replace("ant_profile = 'default'\n", "");
+    for invalid in [both, neither] {
+        let error = crate::config::parse_config(&invalid).unwrap_err();
+        assert!(format!("{error:#}").contains("exactly one of keychain_service or ant_profile"));
+    }
+    let stray = crate::config::parse_config(&ant_document("keychain_account = 'account-meet'")).unwrap_err();
+    assert!(format!("{stray:#}").contains("keychain_account requires keychain_service"));
+}
+
+#[test]
+fn ant_profile_rejects_shell_syntax_and_flags() {
+    for value in ["", "has space", "'q", "$(id)", ";id", "a/b", "line\nbreak", "-x", "--help", ".hidden"] {
+        let mut config: toml::Value = toml::from_str(&ant_document("")).unwrap();
+        config["api_route"][0]
+            .as_table_mut()
+            .expect("route table")
+            .insert("ant_profile".into(), toml::Value::String(value.into()));
+        let document = toml::to_string(&config).unwrap();
+        assert!(crate::config::parse_config(&document).is_err(), "{value:?} accepted");
+    }
+}

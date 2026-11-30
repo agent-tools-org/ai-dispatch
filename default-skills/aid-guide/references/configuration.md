@@ -60,6 +60,32 @@ Use `"bill"` to allow overage after the budget. Store the API keys as generic
 passwords in the macOS login keychain under the specified service and account;
 never put key values in TOML, prompts or dispatch environment arguments.
 
+A route can use an `ant auth login` OAuth profile instead of a keychain item:
+
+```toml
+[[api_route]]
+id = "claude-api-oauth"
+agent = "claude"
+ant_profile = "default"
+monthly_budget_usd = 200
+```
+
+Set exactly one of `keychain_service` or `ant_profile`; `keychain_account` is
+rejected without `keychain_service`. `ant_profile` must match `[A-Za-z0-9._-]+`
+and must not start with `-` or `.`. At launch aid resolves `ant` to an absolute path
+on `PATH` and checks that `configs/<profile>.json` exists in the ant config
+directory (`$ANTHROPIC_CONFIG_DIR`, else `~/.config/anthropic` under the operator
+home from `HOME` or passwd). It does not read the token. Only absolute `PATH`
+entries are searched; `ANTHROPIC_CONFIG_DIR` must be absolute; launch is refused
+when either path contains a `'`, carriage return or newline. The helper is `ANTHROPIC_CONFIG_DIR='<dir>' '<ant>' auth print-credentials
+--access-token --profile <profile>`. The directory is pinned because tasks run with an
+isolated HOME. `ant` refreshes an expired access token itself. When the refresh
+token expires, the helper fails and Claude Code stops with an apiKeyHelper error;
+run `ant auth login --profile <profile>` again. The route bills the organization
+and workspace the profile is logged in to. Logging the same profile in to another
+organization silently changes who the route bills, so give each account its own
+profile.
+
 Use the route ID wherever an agent name is accepted, including `aid run`, batch
 `agent`, fallback lists and `--cascade`. The route runs the existing Claude Code
 adapter. The route passes `--settings` JSON with `apiKeyHelper`, for example `/usr/bin/security find-generic-password -s
@@ -82,8 +108,8 @@ the adjacent `managed-settings.d` directory, or a `com.anthropic.claudecode.plis
 in `/Library/Managed Preferences` (including user subdirectories) exists. The
 error names the source path without reading its contents. Plain `claude`
 settings are unchanged. API routes reject `--container` at dispatch because their
-helper requires the host keychain.
-An unreadable item is handled by Claude Code; aid does not preflight passwords.
+helper requires host credentials.
+An unreadable keychain item or token is handled by Claude Code; aid does not preflight secrets.
 A subscription or environment-key init source stops the run and holds the route
 instead of silently accepting different billing. Plain `claude` keeps its existing
 behavior. The `aid credential` pool is independent of dispatch.

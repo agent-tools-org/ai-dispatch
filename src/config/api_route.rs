@@ -1,5 +1,5 @@
 // Named Claude API accounts and validation for [[api_route]] configuration.
-// Secrets remain in the keychain; this module contains item identifiers only.
+// Secrets stay in the keychain or an `ant` profile; this module holds identifiers only.
 use crate::types::AgentKind;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -9,8 +9,9 @@ use serde::Deserialize;
 pub struct ApiRoute {
     pub id: String,
     pub agent: String,
-    pub keychain_service: String,
+    pub keychain_service: Option<String>,
     pub keychain_account: Option<String>,
+    pub ant_profile: Option<String>,
     pub monthly_budget_usd: f64,
     #[serde(default)]
     pub over_budget: OverBudget,
@@ -31,11 +32,14 @@ impl ApiRoute {
 
     pub(crate) fn helper_command(&self) -> Result<String> {
         self.validate()?;
-        Ok(format!(
-            "/usr/bin/security find-generic-password -s {} -a {} -w",
-            self.keychain_service,
-            self.account(),
-        ))
+        match (&self.keychain_service, &self.ant_profile) {
+            (Some(service), None) => Ok(format!(
+                "/usr/bin/security find-generic-password -s {service} -a {} -w",
+                self.account(),
+            )),
+            (None, Some(profile)) => ant::helper_command(profile),
+            _ => bail!("API route {}: set exactly one of keychain_service or ant_profile", self.id),
+        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -54,20 +58,36 @@ impl ApiRoute {
                 self.id
             );
         }
-        for (field, value) in [
-            ("keychain_service", self.keychain_service.as_str()),
-            ("keychain_account", self.account()),
-        ] {
-            if value.is_empty()
-                || !value
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-            {
-                bail!("API route {}: {field} must match [A-Za-z0-9._-]+", self.id);
+        match (&self.keychain_service, &self.ant_profile) {
+            (Some(service), None) => {
+                for (field, value) in [("keychain_service", service.as_str()), ("keychain_account", self.account())] {
+                    check_word(&self.id, field, value)?;
+                }
             }
+            (None, Some(profile)) => {
+                if self.keychain_account.is_some() {
+                    bail!("API route {}: keychain_account requires keychain_service", self.id);
+                }
+                check_word(&self.id, "ant_profile", profile)?;
+                if profile.starts_with(['-', '.']) {
+                    bail!("API route {}: ant_profile must not start with '-' or '.'", self.id);
+                }
+            }
+            _ => bail!("API route {}: set exactly one of keychain_service or ant_profile", self.id),
         }
         Ok(())
     }
+}
+
+fn check_word(id: &str, field: &str, value: &str) -> Result<()> {
+    if value.is_empty()
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        bail!("API route {id}: {field} must match [A-Za-z0-9._-]+");
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_routes(routes: &[ApiRoute]) -> Result<()> {
@@ -117,6 +137,9 @@ pub(crate) fn find_for_dispatch(id: &str) -> Result<Option<ApiRoute>> {
     route.validate()?;
     Ok(Some(route))
 }
+
+#[path = "api_route_ant.rs"]
+mod ant;
 
 #[cfg(test)]
 #[path = "api_route_tests.rs"]

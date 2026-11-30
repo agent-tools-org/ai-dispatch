@@ -149,8 +149,9 @@ fn captured_milestone_result_stores_route_and_claude_cost_and_tokens() {
     let route = ApiRouteAgent(ApiRoute {
         id: "claude-api-fixture".into(),
         agent: "claude".into(),
-        keychain_service: "fixture".into(),
+        keychain_service: Some("fixture".into()),
         keychain_account: None,
+        ant_profile: None,
         monthly_budget_usd: 10.0,
         over_budget: OverBudget::Stop,
     });

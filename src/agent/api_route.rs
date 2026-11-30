@@ -82,7 +82,7 @@ pub(crate) fn reject_container(agent: &dyn Agent, container: bool) -> Result<()>
         && container
     {
         anyhow::bail!(
-            "route {} does not support --container: its apiKeyHelper requires the host keychain",
+            "route {} does not support --container: its apiKeyHelper requires host credentials",
             route.id
         );
     }

@@ -119,11 +119,12 @@ fn prepare_composed_prompt(
             args.read_only,
             args.kind,
         );
-    let (edit_guard, milestone_instr) = templates::shared_system_fragments(&prompt);
-    if let Some(guard) = edit_guard {
-        composed.text = format!("{guard}{}", composed.text);
+    if !suppress_implementation_scaffolding
+        && let Some(guard) = templates::text_edit_guard(&prompt)
+    {
+        composed.text.insert_str(0, guard);
     }
-    composed.text.push_str(milestone_instr);
+    composed.text.push_str(templates::milestone_instruction());
     if !suppress_implementation_scaffolding {
         composed.text.push_str(templates::git_staging_guard());
     }

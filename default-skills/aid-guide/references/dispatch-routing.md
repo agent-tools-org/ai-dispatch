@@ -153,8 +153,8 @@ reuse those paths even when invoked from another directory. Legacy tasks without
 saved dispatch arguments have no recoverable context file list; their working
 directory defaults to the recorded effective directory, then the repository.
 
-The task brief is always delivered whole, including retry feedback before the
-original task on session resume. Shared context, file context, findings, peer
+The complete brief follows retry feedback on resume. Project knowledge links are repo-relative.
+Read linked articles over 500 bytes on demand. Shared context, file context, findings, peer
 milestones, parent/sibling summaries (including file lists), prior/shared output,
 methodology, memories, project/team context, toolbox instructions, and batch
 sibling previews are bounded independently with in-place omission notes. When prompt

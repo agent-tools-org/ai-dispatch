@@ -138,6 +138,7 @@ fn audit_instruction_gates_verdict_on_impact() {
     assert!(text.contains("it must show this version is worse than the one before it"));
     assert!(text.contains("including one this change reduces but does not remove"));
     assert!(!text.contains("ordered by severity"));
+    assert!(text.len() < 1000);
 }
 
 #[test]

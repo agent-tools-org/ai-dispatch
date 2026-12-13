@@ -236,7 +236,7 @@ pub fn format_toolbox_instructions(tools: &[ToolMeta]) -> String {
     }
     let mut lines = vec!["--- Team Toolbox ---".to_string()];
     lines.push(
-        "The following tools are available via bash. Use `aid tool show <name>` for full usage.".to_string(),
+        "Bash tools. Usage via `aid tool show <name>`.".to_string(),
     );
     lines.push(String::new());
     for tool in tools {

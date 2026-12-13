@@ -53,6 +53,7 @@ fn list_skill_files(name: &str, subdir: &str) -> Vec<String> {
     };
     let mut paths: Vec<String> = entries
         .flatten()
+        .filter(|entry| entry.file_name() != ".gitkeep")
         .filter_map(|entry| {
             entry
                 .file_type()
@@ -217,15 +218,13 @@ pub fn format_script_instructions(scripts: &[ScriptMeta]) -> String {
         return String::new();
     }
     let mut lines = vec!["--- Available Tools ---".to_string()];
-    lines.push("Run these scripts directly via bash. They are pre-installed and executable:".to_string());
-    lines.push(String::new());
     for script in scripts {
         let args_part = if script.args.is_empty() {
             String::new()
         } else {
             format!(" {}", script.args)
         };
-        lines.push(format!("  {}{}: {}", script.path.display(), args_part, script.description));
+        lines.push(format!("- {}{}: {}", script.path.display(), args_part, script.description));
         if !script.output.is_empty() {
             lines.push(format!("    Output: {}", script.output));
         }

@@ -64,3 +64,21 @@ fn stage_hint_never_changes_which_rules_survive_the_bound() {
     assert_eq!(kept_rules, unset);
     assert!(!tail[1..].contains("\n"), "hint is the last line");
 }
+
+#[test]
+fn compact_prompt_read_only_skips_edit_guidance_even_for_config_files() {
+    let brief = "Audit README.md and Cargo.toml";
+    let read = resolved(brief, true, None);
+    let write = resolved("Update README.md and Cargo.toml", false, None);
+    let guard = templates::text_edit_guard(brief).unwrap().trim();
+    assert!(!read.contains(guard));
+    assert!(!read.contains("Git Staging Rule"));
+    assert!(write.contains(guard));
+    assert!(write.contains("only this task"));
+    assert!(write.contains("unrelated"));
+    assert_eq!(read.matches("[MILESTONE]").count(), 1);
+    assert!(read.contains("## Findings"));
+    assert!(read.contains(brief));
+    assert!(templates::milestone_instruction().len() <= 110);
+    assert!(templates::git_staging_guard().len() <= 250);
+}

@@ -1,4 +1,4 @@
-// Project rule, state, and knowledge injection from the dispatch snapshot.
+// Project rule and knowledge injection from the dispatch snapshot.
 // Exports: inject_project_context for prompt assembly.
 // Deps: ProjectConfig, prompt_context, prompt sanitization.
 use super::{project, prompt_context, sanitize_injected_text};
@@ -27,9 +27,7 @@ pub(super) fn inject_project_context(
             }
             effective_prompt = format!("<aid-project-rules>\n{rules_block}\n</aid-project-rules>\n\n{effective_prompt}");
         }
-        let knowledge_entries = project_root
-            .map(project::read_project_knowledge)
-            .unwrap_or_default();
+        let knowledge_entries = project_root.map(project_index).unwrap_or_default();
         let total_knowledge = knowledge_entries.len();
         if total_knowledge > 0 {
             let (relevant, omitted) = prompt_context::select_relevant_entries(&knowledge_entries, prompt);
@@ -37,9 +35,10 @@ pub(super) fn inject_project_context(
                 for entry in &relevant {
                     project_topics.extend(prompt_context::extract_words(&entry.topic));
                 }
-                let knowledge_block = sanitize_injected_text(
-                    &prompt_context::format_knowledge_block(&pc.id, &relevant, omitted, omissions),
-                );
+                let body = prompt_context::format_knowledge_entries(&relevant, omitted, omissions);
+                let knowledge_block = sanitize_injected_text(&format!(
+                    "[Project Knowledge — {}] Read links from the repo root as needed.\n{body}", pc.id
+                ));
                 let knowledge_block = crate::task::workgroup::bound_auxiliary(
                     &knowledge_block, "Project Knowledge", omissions,
                 );
@@ -52,4 +51,22 @@ pub(super) fn inject_project_context(
     }
 
     (effective_prompt, project_topics)
+}
+
+// Project links resolve from the repository root even in a separate checkout.
+// Keep short notes inline. A longer article is more useful whole, on demand.
+fn project_index(root: &std::path::Path) -> Vec<crate::config::team::KnowledgeEntry> {
+    let mut entries = project::read_project_knowledge(root);
+    let base = project::project_knowledge_dir(std::path::Path::new(""));
+    for entry in &mut entries {
+        if let Some(path) = &mut entry.path {
+            *path = base.join(&*path).display().to_string();
+            if let Some(body) = entry.content.as_ref()
+                && body.len() > prompt_context::INLINE_KNOWLEDGE_BYTES
+            {
+                entry.content = None;
+            }
+        }
+    }
+    entries
 }

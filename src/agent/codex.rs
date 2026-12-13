@@ -84,8 +84,10 @@ impl CodexAgent {
         } else {
             prompt.to_string()
         };
-        let with_context = super::embed_context_in_prompt(&effective_prompt, &opts.context_files)?;
-        let injected = templates::inject_codex_prompt(&with_context, None);
+        let mut injected = super::embed_context_in_prompt(&effective_prompt, &opts.context_files)?;
+        if !opts.read_only {
+            injected.push_str(templates::codex_guard());
+        }
         let mut cmd = Command::new("codex");
         let resume_session_id = opts
             .session_id

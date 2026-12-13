@@ -21,12 +21,16 @@ impl Home {
         }
 
         self.validate_links(real)?;
-        self.preflight(real, &local)?;
-        for name in local {
-            let source = self.path.join(&name);
-            let destination = real.join(&name);
-            fs::hard_link(&source, &destination)
+        // Link every file before detaching any source. Reverse order keeps SQLite
+        // sidecars ahead of their database in both passes, including on retry.
+        for name in self.preflight(real, &local)?.into_iter().rev() {
+            let source = self.path.join(name);
+            fs::hard_link(&source, real.join(name))
                 .with_context(|| format!("Cannot adopt Codex state {}", source.display()))?;
+        }
+        for name in local.iter().rev() {
+            let source = self.path.join(name);
+            ensure!(already_linked(&self.path, real, name)?, "Codex state disappeared during adoption");
             fs::remove_file(&source)
                 .with_context(|| format!("Cannot detach Codex mirror file {}", source.display()))?;
         }
@@ -63,7 +67,8 @@ impl Home {
         Ok(())
     }
 
-    fn preflight(&self, real: &Path, local: &[OsString]) -> Result<()> {
+    fn preflight<'a>(&self, real: &Path, local: &'a [OsString]) -> Result<Vec<&'a OsStr>> {
+        let mut pending = Vec::new();
         for name in local {
             let file = self.path.join(name);
             ensure!(fs::symlink_metadata(&file)?.is_file(), "Unsupported Codex state {}", file.display());
@@ -74,9 +79,12 @@ impl Home {
                 ),
                 "Cannot adopt Codex credentials or instructions from {}", file.display()
             );
-            check_destination(real, name)?;
+            if !already_linked(&self.path, real, name)? {
+                check_database(&self.path, real, name)?;
+                pending.push(name.as_os_str());
+            }
         }
-        Ok(())
+        Ok(pending)
     }
 
     fn refuse(&self, real: &Path, local: &[OsString]) -> Result<bool> {
@@ -91,26 +99,41 @@ impl Home {
     }
 }
 
-fn check_destination(real: &Path, name: &OsStr) -> Result<()> {
-    require_absent(&real.join(name))?;
+fn check_database(mirror: &Path, real: &Path, name: &OsStr) -> Result<()> {
     let Some(name) = name.to_str() else { return Ok(()) };
     // Mixing a journal from one database with a different database can corrupt it.
     for suffix in ["-wal", "-shm", "-journal"] {
         if let Some(base) = name.strip_suffix(suffix) {
-            require_absent(&real.join(base))?;
+            let path = real.join(base);
+            ensure!(
+                entry_metadata(&path)?.is_none(),
+                "Cannot attach a new journal to an existing database {}", path.display()
+            );
         } else if name.ends_with(".sqlite") {
-            require_absent(&real.join(format!("{name}{suffix}")))?;
+            // A previous attempt may already have linked this sidecar.
+            already_linked(mirror, real, OsStr::new(&format!("{name}{suffix}")))?;
         }
     }
     Ok(())
 }
 
-fn require_absent(path: &Path) -> Result<()> {
+fn entry_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-        Ok(_) => anyhow::bail!(
-            "Codex mirror state conflicts with {}. Both copies preserved.", path.display()
-        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        result => Ok(Some(result?)),
     }
+}
+
+// Never follow a destination symlink. Recovery requires two names for the same regular file.
+fn already_linked(mirror: &Path, real: &Path, name: &OsStr) -> Result<bool> {
+    let path = real.join(name);
+    let Some(target) = entry_metadata(&path)? else { return Ok(false) };
+    #[cfg(unix)]
+    if target.is_file() && let Some(source) = entry_metadata(&mirror.join(name))? {
+        use std::os::unix::fs::MetadataExt;
+        if source.is_file() && source.dev() == target.dev() && source.ino() == target.ino() {
+            return Ok(true);
+        }
+    }
+    anyhow::bail!("Codex mirror state conflicts with {}. Both copies preserved.", path.display())
 }

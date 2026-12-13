@@ -9,6 +9,7 @@ use super::Store;
 use crate::types::*;
 
 impl Store {
+    #[cfg(test)]
     pub fn insert_task(&self, task: &Task) -> Result<()> {
         self.insert_task_with_origin(task, DispatchOrigin::Automatic)
     }

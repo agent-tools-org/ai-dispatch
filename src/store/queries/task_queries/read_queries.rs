@@ -1,8 +1,9 @@
-// Filtered task reads for board and usage reports, without resolved prompts.
+// Filtered task reads for board, usage reports, worker recovery and model advice.
 // Exports TaskReadFilter and Store read/count methods; depends on existing task SQL and row mapping.
 
 use super::*;
 use chrono::DateTime;
+use crate::types::{DeliveryAssessment, TaskOutcome, VerifyStatus, verify_required_for};
 
 #[derive(Default)]
 pub(crate) struct TaskReadFilter<'a> {
@@ -12,6 +13,36 @@ pub(crate) struct TaskReadFilter<'a> {
 }
 
 impl Store {
+    /// Stream only observed, completed runs. Keep verification and delivery semantics
+    /// in TaskOutcome so model history uses the same verdict as the task view.
+    pub(crate) fn visit_model_outcomes(
+        &self,
+        mut visit: impl FnMut(AgentKind, &str, Option<&str>, TaskOutcome),
+    ) -> Result<()> {
+        let conn = self.db();
+        let mut statement = conn.prepare_cached(
+            "SELECT agent, observed_model, category, status, verify_status, verify, read_only,
+                    delivery_assessment
+             FROM tasks WHERE observed_model IS NOT NULL AND status IN ('done', 'merged', 'failed')",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let agent = AgentKind::parse_str(row.get_ref(0)?.as_str()?).unwrap_or(AgentKind::Custom);
+            let Some(model) = row.get_ref(1)?.as_str().ok() else { continue };
+            let category = row.get_ref(2)?.as_str().ok();
+            let Some(status) = TaskStatus::parse_str(row.get_ref(3)?.as_str()?) else { continue };
+            let verify_status = row.get_ref(4)?.as_str_or_null()?
+                .and_then(VerifyStatus::parse_str)
+                .unwrap_or(VerifyStatus::Skipped);
+            let required = verify_required_for(row.get_ref(5)?.as_str_or_null()?, row.get(6)?);
+            let delivery = row.get_ref(7)?.as_str().ok().and_then(DeliveryAssessment::parse_str);
+            let outcome = TaskOutcome::derive(status, verify_status, required)
+                .with_delivery_assessment(delivery);
+            visit(agent, model, category, outcome);
+        }
+        Ok(())
+    }
+
     /// Recovery may need the original prompt for a rescue commit, never the expanded context.
     pub(crate) fn reaper_workers(&self) -> Result<Vec<Task>> {
         let (base, values) = query_sql::list_tasks_query(TaskFilter::Running);

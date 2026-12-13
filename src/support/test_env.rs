@@ -1,4 +1,4 @@
-// Shared test environment guards, owning home fixtures, and Git command helpers.
+// Shared test environment guards, home fixtures, timing and Git command helpers.
 // Exports: environment/cleanup guards, TestHome, Git output, and executable helpers.
 // Deps: tempfile, isolated path overrides, std process/filesystem/synchronization.
 
@@ -274,4 +274,17 @@ fn git_stdout_preserves_porcelain_whitespace() {
         git_output(repo.path(), &["status", "--porcelain"]),
         "M tracked.txt"
     );
+}
+
+/// Warm up once, then report a median without imposing a machine-specific test threshold.
+pub(crate) fn median_micros(mut operation: impl FnMut()) -> u128 {
+    operation();
+    let mut samples = [0; 11];
+    for sample in &mut samples {
+        let start = std::time::Instant::now();
+        operation();
+        *sample = start.elapsed().as_micros();
+    }
+    samples.sort_unstable();
+    samples[samples.len() / 2]
 }

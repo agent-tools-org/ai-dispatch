@@ -2,7 +2,7 @@
 // Reuses dispatch quota membership and the served-model cache; never probes.
 use super::*;
 use crate::agent::model_group::{groups_for_agent, model_group};
-use crate::types::{MeteringShape, TaskFilter, TaskStatus, provider_for_cli};
+use crate::types::{MeteringShape, provider_for_cli};
 
 fn grouped(kind: AgentKind) -> bool {
     provider_for_cli(kind).1 == MeteringShape::PerModelFamily
@@ -59,26 +59,33 @@ pub(super) fn attribute_history(
     kind: TaskCategory,
     costs: &HashMap<AgentKind, f64>,
 ) {
-    let tasks = store
-        .and_then(|store| store.list_tasks(TaskFilter::All).ok())
-        .unwrap_or_default();
+    let mut history: HashMap<_, FamilyHistory> = ranked.iter()
+        .filter(|item| grouped(item.order.kind))
+        .map(|item| {
+            let key = family_key(item.order.kind, item.report.model.as_deref());
+            (key, FamilyHistory::default())
+        })
+        .collect();
+    if history.is_empty() {
+        return;
+    }
+    if let Some(store) = store {
+        let result = store.visit_model_outcomes(|agent, model, category, outcome| {
+            if grouped(agent) && !outcome.is_unverified()
+                && let Some(entry) = history.get_mut(&family_key(agent, Some(model)))
+            {
+                entry.record(outcome.is_success(), category == Some(kind.label()));
+            }
+        });
+        if result.is_err() {
+            // A partial history must not affect ranking.
+            history.clear();
+        }
+    }
     for item in ranked.iter_mut().filter(|item| grouped(item.order.kind)) {
         let agent = item.order.kind;
-        let group = model_group(agent, item.report.model.as_deref());
-        let matching: Vec<_> = tasks
-            .iter()
-            .filter(|task| {
-                task.agent == agent
-                    && task.attributed_model().is_some()
-                    && model_group(agent, task.attributed_model()) == group
-                    && matches!(
-                        task.status,
-                        TaskStatus::Done | TaskStatus::Merged | TaskStatus::Failed
-                    )
-                    && !task.outcome().is_unverified()
-            })
-            .collect();
-        let bonus = history_bonus(&matching, kind);
+        let key = family_key(agent, item.report.model.as_deref());
+        let bonus = history.get(&key).map_or(0.0, FamilyHistory::bonus);
         let delta = bonus - item.report.breakdown.history_bonus;
         item.report.breakdown.history_bonus = bonus;
         item.report.breakdown.total += delta;
@@ -89,26 +96,37 @@ pub(super) fn attribute_history(
     }
 }
 
-fn history_bonus(matching: &[&crate::types::Task], kind: TaskCategory) -> f64 {
-    let category: Vec<_> = matching
-        .iter()
-        .filter(|task| task.category.as_deref() == Some(kind.label()))
-        .copied()
-        .collect();
-    let history: &[&crate::types::Task] = if category.len() >= 5 {
-        &category
-    } else {
-        matching
-    };
-    if history.len() >= 5 {
-        let successes = history
-            .iter()
-            .filter(|task| task.outcome().is_success())
-            .count();
-        ((successes as f64 / history.len() as f64 - 0.75) * 16.0)
-            .round()
-            .clamp(-5.0, 4.0)
-    } else {
-        0.0
+fn family_key(agent: AgentKind, model: Option<&str>) -> (AgentKind, Option<String>) {
+    (agent, model_group(agent, model).map(str::to_owned))
+}
+
+#[derive(Default)]
+struct FamilyHistory {
+    total: usize,
+    successes: usize,
+    category_total: usize,
+    category_successes: usize,
+}
+
+impl FamilyHistory {
+    fn record(&mut self, success: bool, same_category: bool) {
+        self.total += 1;
+        self.successes += usize::from(success);
+        if same_category {
+            self.category_total += 1;
+            self.category_successes += usize::from(success);
+        }
+    }
+
+    fn bonus(&self) -> f64 {
+        let (successes, total) = if self.category_total >= 5 {
+            (self.category_successes, self.category_total)
+        } else {
+            (self.successes, self.total)
+        };
+        if total < 5 {
+            return 0.0;
+        }
+        ((successes as f64 / total as f64 - 0.75) * 16.0).round().clamp(-5.0, 4.0)
     }
 }

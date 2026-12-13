@@ -182,3 +182,38 @@ fn agy_catalog_fallback_has_current_family_pins() {
     }
     assert_eq!(models.len(), 3);
 }
+
+#[test]
+fn history_scan_advice_skips_prompt_payloads() {
+    let (_temp, _home, _cache) = tests::isolated();
+    let _fleet = crate::agent::DetectAgentsGuard::set(vec![AgentKind::Antigravity]);
+    let _ = report(0.0, &["claude-opus-5-5-high", "gemini-4-argon-high", "gemini-3.8-flash-high"]);
+    let store = Store::open_memory().unwrap();
+    store.db().execute(
+        "WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i < 1024)
+         INSERT INTO tasks (id, agent, prompt, resolved_prompt, status, created_at, observed_model, category)
+         SELECT 't-a' || i, 'agy', 'refactor', ?1, CASE WHEN i <= 5 THEN 'failed' ELSE 'done' END,
+                '2026-10-23T12:00:00Z', 'gemini-4-argon-high',
+                CASE WHEN i <= 5 THEN 'refactoring' ELSE 'research' END FROM seq",
+        ["x".repeat(8192)],
+    ).unwrap();
+    let check = || {
+        let advice = advise(
+            "refactor",
+            tests::declared(crate::types::TaskDifficulty::Moderate, TaskBudget::Standard),
+            Some(TaskCategory::Refactoring),
+            None,
+            Some(&store),
+            0,
+            None,
+        );
+        assert_eq!(candidate(&advice, "gemini-4-argon-high").breakdown.history_bonus, -5.0);
+        assert_eq!(candidate(&advice, "claude-opus-5-5-high").breakdown.history_bonus, 0.0);
+    };
+    let elapsed = crate::support::test_env::median_micros(check);
+    eprintln!("history_scan median_us advice={elapsed}");
+
+    // Detect a full Task read without depending on latency.
+    store.db().execute("UPDATE tasks SET resolved_prompt = x'80' WHERE id = 't-a1'", []).unwrap();
+    check();
+}

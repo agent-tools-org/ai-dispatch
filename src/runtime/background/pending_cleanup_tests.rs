@@ -2,6 +2,7 @@
 // Uses the shared test fixtures and imports from the parent test module.
 
 use super::*;
+use crate::support::test_env::median_micros;
 
 #[test]
 fn marks_stale_pending_tasks_failed() {
@@ -196,25 +197,13 @@ fn queue_poll_large_group() {
         rusqlite::params![payload, old, now.to_rfc3339()],
     ).unwrap();
 
-    let pending = median_poll_time(|| {
+    let pending = median_micros(|| {
         assert!(cleanup_stale_pending_tasks(&store).unwrap().is_empty());
     });
-    let waiting = median_poll_time(|| {
+    let waiting = median_micros(|| {
         assert!(waiting::cleanup_stale_waiting_tasks(&store, 60).unwrap().is_empty());
     });
-    let capacity = median_poll_time(|| check_worker_capacity(&store).unwrap());
+    let capacity = median_micros(|| check_worker_capacity(&store).unwrap());
     eprintln!("queue_poll median_us pending={pending} waiting={waiting} capacity={capacity}");
     assert_eq!(store.get_task("t-q1").unwrap().unwrap().status, TaskStatus::Waiting);
-}
-
-fn median_poll_time(mut poll: impl FnMut()) -> u128 {
-    poll();
-    let mut samples = [0; 11];
-    for sample in &mut samples {
-        let start = std::time::Instant::now();
-        poll();
-        *sample = start.elapsed().as_micros();
-    }
-    samples.sort_unstable();
-    samples[samples.len() / 2]
 }

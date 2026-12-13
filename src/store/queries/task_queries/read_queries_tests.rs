@@ -245,3 +245,42 @@ fn board_limit_larger_than_sqlite_integer_shows_every_task() {
         &i64::try_from(usize::MAX).unwrap_or(i64::MAX).to_string()
     );
 }
+
+#[test]
+fn history_scan_model_outcomes_match_complete_task_rows() {
+    use crate::types::{TaskId, VerifyStatus};
+    use std::collections::BTreeMap;
+
+    let store = Store::open_memory().unwrap();
+    let mut expected = BTreeMap::new();
+    for status in TaskStatus::ALL {
+        for verify_status in VerifyStatus::ALL {
+            let id = format!("t-{}-{}", status.as_str(), verify_status.as_str());
+            let mut task = Task::test_fixture(TaskId(id.clone()), status);
+            task.requested_model = Some("unobserved".into());
+            task.observed_model = Some(id.clone());
+            task.category = Some("testing".into());
+            task.verify = Some("true".into());
+            task.verify_status = verify_status;
+            task.read_only = status == TaskStatus::Merged;
+            if verify_status == VerifyStatus::Passed && !task.read_only {
+                task.delivery_assessment = Some(DeliveryAssessment::HollowOutput);
+            }
+            store.insert_task(&task).unwrap();
+            if matches!(status, TaskStatus::Done | TaskStatus::Merged | TaskStatus::Failed) {
+                let full = store.get_task(&id).unwrap().unwrap();
+                expected.insert(id, (full.agent, full.category.clone(), full.outcome()));
+            }
+        }
+    }
+    let mut unobserved = Task::test_fixture(TaskId("t-unknown".into()), TaskStatus::Done);
+    unobserved.requested_model = Some("requested-only".into());
+    store.insert_task(&unobserved).unwrap();
+
+    let mut actual = BTreeMap::new();
+    store.visit_model_outcomes(|agent, model, category, outcome| {
+        actual.insert(model.to_string(), (agent, category.map(str::to_owned), outcome));
+    }).unwrap();
+    assert_eq!(actual.len(), 21);
+    assert_eq!(actual, expected);
+}

@@ -186,9 +186,7 @@ pub(crate) async fn maybe_auto_retry_after_verify_failure(
         return Ok(None);
     }
     let Some(task) = store.get_task(task_id.as_str())? else { return Ok(None) };
-    if !matches!(task.status, TaskStatus::Done | TaskStatus::Failed)
-        || task.verify_status != VerifyStatus::Failed
-    {
+    if task.verify_status != VerifyStatus::Failed {
         return Ok(None);
     }
 

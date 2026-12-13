@@ -177,6 +177,8 @@ pub struct RunOpts {
     pub model: Option<String>,
     pub budget: bool,
     pub read_only: bool,
+    /// The saved prompt already includes all applicable implementation instructions.
+    pub prompt_composed: bool,
     /// Grants network access to agents whose launch has an OS network sandbox.
     pub network: bool,
     pub sandbox: bool,

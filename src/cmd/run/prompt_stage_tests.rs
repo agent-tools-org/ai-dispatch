@@ -82,3 +82,12 @@ fn compact_prompt_read_only_skips_edit_guidance_even_for_config_files() {
     assert!(templates::milestone_instruction().len() <= 110);
     assert!(templates::git_staging_guard().len() <= 250);
 }
+
+#[test]
+fn audit_launch_resolves_the_codex_noop_reply_only_for_implementation() {
+    let audit = resolved(AUDIT, false, None);
+    assert!(audit.contains("## Findings"));
+    assert!(!audit.contains("NO_CHANGES_NEEDED"));
+    let write = resolved(IMPLEMENT, false, None);
+    assert_eq!(write.matches("NO_CHANGES_NEEDED").count(), 1);
+}

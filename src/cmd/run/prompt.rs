@@ -127,6 +127,9 @@ fn prepare_composed_prompt(
     composed.text.push_str(templates::milestone_instruction());
     if !suppress_implementation_scaffolding {
         composed.text.push_str(templates::git_staging_guard());
+        if *agent_kind == AgentKind::Codex {
+            composed.text.push_str(templates::codex_guard());
+        }
     }
 
     Ok((

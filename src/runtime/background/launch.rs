@@ -13,12 +13,10 @@ pub(super) fn prepare_launch(
     agent: &dyn agent::Agent,
     home_guard: &agent::home_isolation::IsolatedHomeGuard,
 ) -> Result<(std::process::Command, Option<String>)> {
-    let opts = run_opts(spec, args, agent.kind());
     let task = store.get_task(&spec.task_id)?;
-    let launch_prompt = task
-        .as_ref()
-        .and_then(|task| task.resolved_prompt.as_deref())
-        .unwrap_or(&args.prompt);
+    let resolved = task.as_ref().and_then(|task| task.resolved_prompt.as_deref());
+    let opts = run_opts(spec, args, agent.kind(), resolved.is_some());
+    let launch_prompt = resolved.unwrap_or(&args.prompt);
     let worktree_branch = task.as_ref().and_then(|task| task.worktree_branch.clone());
     let mut cargo_target_dir =
         agent::rust_build_cache_target_dir(args.dir.as_deref(), worktree_branch.as_deref());
@@ -63,6 +61,7 @@ fn run_opts(
     spec: &BackgroundRunSpec,
     args: &RunArgs,
     kind: crate::types::AgentKind,
+    prompt_composed: bool,
 ) -> agent::RunOpts {
     let (output, result_file) = crate::cmd::run::read_only_delivery::agent_paths(args, kind);
     agent::RunOpts {
@@ -72,6 +71,7 @@ fn run_opts(
         model: args.model.clone(),
         budget: args.budget,
         read_only: args.read_only,
+        prompt_composed,
         network: args.network,
         sandbox: args.sandbox,
         context_files: vec![],

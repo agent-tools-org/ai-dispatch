@@ -85,7 +85,7 @@ impl CodexAgent {
             prompt.to_string()
         };
         let mut injected = super::embed_context_in_prompt(&effective_prompt, &opts.context_files)?;
-        if !opts.read_only {
+        if !opts.read_only && !opts.prompt_composed {
             injected.push_str(templates::codex_guard());
         }
         let mut cmd = Command::new("codex");

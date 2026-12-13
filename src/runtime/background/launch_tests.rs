@@ -68,7 +68,7 @@ fn fix_round_one_read_only_launch_stages_explicit_report_and_output_separately()
         result_file: Some("reports/explicit.md".into()),
         ..Default::default()
     };
-    let opts = run_opts(&spec, &args, crate::types::AgentKind::Codex);
+    let opts = run_opts(&spec, &args, crate::types::AgentKind::Codex, true);
     let task = std::path::Path::new(args.artifact_staging.as_ref().unwrap());
     assert_eq!(
         opts.result_file.as_deref(),
@@ -264,4 +264,19 @@ fn agy_worker_continuation_reselects_after_wait_until_no_pool_remains() {
             );
         }
     }
+}
+
+#[test]
+fn audit_launch_keeps_the_composed_codex_instructions_without_adding_a_noop_reply() {
+    let _home = crate::support::test_env::TestHome::new();
+    let spec = BackgroundRunSpec { task_id: "t-audit-launch".into(), ..Default::default() };
+    let brief = "Read-only audit of README.md. Report findings. Do not edit files.";
+    let args = RunArgs { prompt: brief.into(), result_file: Some("result.md".into()), ..Default::default() };
+    let opts = run_opts(&spec, &args, crate::types::AgentKind::Codex, true);
+    let report = format!("{brief}\nStart the Markdown report with `## Findings`.");
+    let command = build_launch_command(&agent::codex::CodexAgent, &report, &opts, false, vec![]).unwrap();
+    let argv = crate::support::test_command::args(&command);
+    let text = argv.iter().find(|arg| arg.contains(brief)).unwrap();
+    assert_eq!(text, &report);
+    assert!(!opts.read_only, "prompt intent must not change sandbox policy");
 }

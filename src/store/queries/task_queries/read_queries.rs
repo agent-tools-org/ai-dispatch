@@ -12,6 +12,15 @@ pub(crate) struct TaskReadFilter<'a> {
 }
 
 impl Store {
+    /// Recovery may need the original prompt for a rescue commit, never the expanded context.
+    pub(crate) fn reaper_workers(&self) -> Result<Vec<Task>> {
+        let (base, values) = query_sql::list_tasks_query(TaskFilter::Running);
+        let conn = self.db();
+        let mut statement = conn.prepare_cached(&without_resolved_prompt(base))?;
+        let rows = statement.query_map(rusqlite::params_from_iter(&values), row_to_task)?;
+        rows.map(|row| row?).collect()
+    }
+
     pub(crate) fn read_board_tasks(
         &self,
         filter: TaskFilter,
@@ -96,11 +105,13 @@ fn report_query(
     (sql, values)
 }
 
+fn without_resolved_prompt(base: &str) -> String {
+    base.replace("prompt, resolved_prompt,", "prompt, NULL AS resolved_prompt,")
+}
+
 fn board_query(filter: TaskFilter, scope: &TaskReadFilter<'_>) -> (String, Vec<String>) {
     let (base, mut values) = query_sql::list_tasks_query(filter);
-    let mut sql = base
-        .trim_end_matches(" ORDER BY created_at DESC")
-        .replace("prompt, resolved_prompt,", "prompt, NULL AS resolved_prompt,");
+    let mut sql = without_resolved_prompt(base.trim_end_matches(" ORDER BY created_at DESC"));
     if !sql.contains(" WHERE ") {
         sql.push_str(" WHERE 1 = 1");
     }

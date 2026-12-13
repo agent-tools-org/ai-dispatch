@@ -11,7 +11,7 @@ use super::waiting;
 use super::MAX_WORKERS;
 use crate::{config, task::notify, support::paths, support::sanitize};
 use crate::store::Store;
-use crate::types::{EventKind, PendingReason, Task, TaskEvent, TaskFilter, TaskId, TaskStatus};
+use crate::types::{EventKind, PendingReason, Task, TaskEvent, TaskId, TaskStatus};
 
 pub(crate) const ZOMBIE_FAILURE_DETAIL: &str = "worker disappeared; cause unknown";
 const PENDING_TASK_TIMEOUT_SECS: i64 = 600;
@@ -31,7 +31,7 @@ where
         store,
         config.background.max_task_duration_mins,
     )?);
-    let running_tasks = store.list_tasks(TaskFilter::Running)?;
+    let running_tasks = store.reaper_workers()?;
     cleaned.extend(orphan::cleanup_orphaned_idle_tasks(
         store,
         &running_tasks,
@@ -196,7 +196,9 @@ fn cleanup_old_running_tasks(
 pub(crate) fn cleanup_stale_pending_tasks(store: &Store) -> Result<Vec<String>> {
     let now = Local::now();
     let mut cleaned = Vec::new();
-    for task in store.list_tasks(TaskFilter::Active)? {
+    let min_age = PENDING_TASK_TIMEOUT_SECS + 1;
+    for candidate in store.stale_queue_entries(TaskStatus::Pending, now, min_age)? {
+        let Some(task) = store.get_task(&candidate.id)? else { continue };
         if task.status != TaskStatus::Pending {
             continue;
         }
@@ -204,12 +206,10 @@ pub(crate) fn cleanup_stale_pending_tasks(store: &Store) -> Result<Vec<String>> 
         if elapsed_secs <= PENDING_TASK_TIMEOUT_SECS {
             continue;
         }
-        let task_id = task.id.as_str();
-        aid_warn!("[aid] Timing out stale pending task {} (pending for {}s)", task_id, elapsed_secs);
-        if !fail_stale_pending_task(store, &task, now, elapsed_secs)? {
-            continue;
+        aid_warn!("[aid] Timing out stale pending task {} (pending for {}s)", task.id, elapsed_secs);
+        if fail_stale_pending_task(store, &task, now, elapsed_secs)? {
+            cleaned.push(candidate.id);
         }
-        cleaned.push(task_id.to_string());
     }
     Ok(cleaned)
 }
@@ -250,7 +250,7 @@ fn infer_pending_reason(store: &Store, task: &Task) -> Result<Option<String>> {
     if crate::routing::rate_limit::is_rate_limited(&task.agent, task.custom_agent_name.as_deref()) {
         return Ok(Some(PendingReason::RateLimited.as_str().to_string()));
     }
-    if store.list_tasks(TaskFilter::Running)?.len() >= MAX_WORKERS {
+    if store.running_task_count()? >= MAX_WORKERS {
         return Ok(Some(PendingReason::WorkerCapacity.as_str().to_string()));
     }
     let has_agent_pid = spec.and_then(|spec| spec.agent_pid).is_some();

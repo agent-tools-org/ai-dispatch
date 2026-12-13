@@ -3,6 +3,7 @@
 // Deps: super::super::Store, rusqlite, chrono, crate::types.
 
 mod query_sql;
+mod queue_queries;
 mod read_queries;
 pub(crate) use read_queries::TaskReadFilter;
 
@@ -68,7 +69,7 @@ impl Store {
 
     pub fn get_task(&self, id: &str) -> Result<Option<Task>> {
         let conn = self.db();
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT id, agent, prompt, resolved_prompt, status, parent_task_id, workgroup_id,
              caller_kind, caller_session_id, agent_session_id, repo_path, worktree_path, worktree_branch,
              start_sha, log_path, output_path, tokens, prompt_tokens, duration_ms, model, cost_usd,

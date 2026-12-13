@@ -15,11 +15,10 @@ pub(super) fn list_tasks_query(filter: TaskFilter) -> (&'static str, Vec<String>
         ),
         TaskFilter::Running => (
             RUNNING_SQL,
-            vec![
-                "running".to_string(),
-                "awaiting_input".to_string(),
-                "stalled".to_string(),
-            ],
+            super::queue_queries::WORKER_STATUSES
+                .iter()
+                .map(|status| status.as_str().to_string())
+                .collect(),
         ),
         TaskFilter::Today => today_tasks_query(),
     }

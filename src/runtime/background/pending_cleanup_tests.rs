@@ -155,3 +155,66 @@ fn stale_pending_timeout_skips_tasks_that_already_moved_out_of_pending() {
     );
     assert!(store.get_events("t-aa03").unwrap().is_empty());
 }
+
+#[test]
+fn queue_poll_ignores_unrelated_prompt_payloads() {
+    let (_home, store) = crate::support::test_env::TestHome::with_dirs().store();
+    let mut waiting = make_task("t-old", TaskStatus::Waiting);
+    waiting.created_at = Local::now() - Duration::hours(2);
+    waiting.workgroup_id = Some("g-busy".into());
+    store.insert_task(&waiting).unwrap();
+    let mut running = make_task("t-worker", TaskStatus::Running);
+    running.workgroup_id = waiting.workgroup_id.clone();
+    store.insert_task(&running).unwrap();
+    store.insert_task(&make_task("t-new", TaskStatus::Pending)).unwrap();
+
+    // A non-text sentinel detects accidental Task decoding without a timing threshold.
+    store.db().execute("UPDATE tasks SET resolved_prompt = x'80'", []).unwrap();
+    assert!(cleanup_stale_pending_tasks(&store).unwrap().is_empty());
+    assert!(waiting::cleanup_stale_waiting_tasks(&store, 60).unwrap().is_empty());
+    check_worker_capacity(&store).unwrap();
+    let workers = store.reaper_workers().unwrap();
+    assert_eq!(workers.len(), 1);
+    assert_eq!(workers[0].prompt, running.prompt);
+    assert!(workers[0].resolved_prompt.is_none());
+    assert!(check_zombie_tasks_with(&store, |_| true).unwrap().is_empty());
+}
+
+#[test]
+fn queue_poll_large_group() {
+    let (_home, store) = crate::support::test_env::TestHome::with_dirs().store();
+    let now = Local::now();
+    let payload = "x".repeat(8192);
+    let old = (now - Duration::hours(2)).to_rfc3339();
+    store.db().execute(
+        "WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM seq WHERE i < 1024)
+         INSERT INTO tasks (id, agent, prompt, resolved_prompt, status, created_at, workgroup_id)
+         SELECT 't-q' || i, 'codex', 'test', ?1,
+           CASE WHEN i <= 512 THEN 'waiting' WHEN i <= 544 THEN 'pending'
+                WHEN i <= 560 THEN 'running' ELSE 'done' END,
+           CASE WHEN i <= 256 THEN ?2 ELSE ?3 END, 'g-large' FROM seq",
+        rusqlite::params![payload, old, now.to_rfc3339()],
+    ).unwrap();
+
+    let pending = median_poll_time(|| {
+        assert!(cleanup_stale_pending_tasks(&store).unwrap().is_empty());
+    });
+    let waiting = median_poll_time(|| {
+        assert!(waiting::cleanup_stale_waiting_tasks(&store, 60).unwrap().is_empty());
+    });
+    let capacity = median_poll_time(|| check_worker_capacity(&store).unwrap());
+    eprintln!("queue_poll median_us pending={pending} waiting={waiting} capacity={capacity}");
+    assert_eq!(store.get_task("t-q1").unwrap().unwrap().status, TaskStatus::Waiting);
+}
+
+fn median_poll_time(mut poll: impl FnMut()) -> u128 {
+    poll();
+    let mut samples = [0; 11];
+    for sample in &mut samples {
+        let start = std::time::Instant::now();
+        poll();
+        *sample = start.elapsed().as_micros();
+    }
+    samples.sort_unstable();
+    samples[samples.len() / 2]
+}

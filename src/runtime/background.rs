@@ -28,7 +28,7 @@ use crate::support::paths;
 use crate::support::sanitize;
 use crate::store::Store;
 use crate::support::system_resources;
-use crate::types::{AgentKind, TaskFilter, TaskId};
+use crate::types::{AgentKind, TaskId};
 
 /// Hard limit on concurrent background workers — prevents process exhaustion.
 const MAX_WORKERS: usize = 32;
@@ -55,7 +55,7 @@ pub(crate) use self::kill::{capture_descendants, signal_descendants};
 /// Check whether spawning another worker would exceed the process limit.
 /// Returns Ok(()) if within limits, Err if at capacity.
 pub fn check_worker_capacity(store: &Store) -> Result<()> {
-    let running = store.list_tasks(TaskFilter::Running)?.len();
+    let running = store.running_task_count()?;
     let soft_limit = system_resources::recommended_max_concurrent();
     if running >= MAX_WORKERS {
         anyhow::bail!("Worker limit reached ({running}/{MAX_WORKERS} active) — wait for tasks to complete");

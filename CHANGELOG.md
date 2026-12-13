@@ -1,3 +1,10 @@
+## v11.18.1 (2026-12-13)
+- Adopt new Codex state files when the mirror is idle and preserve conflicting files.
+- Keep a shared mirror lock through app-server shutdown and refuse adoption during active runs.
+- Omit edit and empty-commit prompts from read-only Codex runs and scope staging to task changes.
+- Shorten progress, audit and implementation guidance and link longer project notes on demand.
+
+
 ## v11.18.0 (2026-11-30)
 - `[[api_route]]` accepts `ant_profile = "<name>"` as an alternative to `keychain_service`: Claude Code's `apiKeyHelper` runs `ant auth print-credentials --access-token --profile <name>` with `ANTHROPIC_CONFIG_DIR` pinned to the operator's ant config directory (`$ANTHROPIC_CONFIG_DIR`, else `~/.config/anthropic` under the operator home), so the route bills the organization the `ant auth login` profile belongs to. aid resolves `ant` to an absolute `PATH` entry and checks the profile exists before launch, never reads the token, and keeps the `apiKeySource=apiKeyHelper` init check. Exactly one of `keychain_service` or `ant_profile` is accepted; `keychain_account` requires `keychain_service`.
 

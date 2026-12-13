@@ -8,10 +8,15 @@ pub(in crate::cmd) fn output_file_instruction(
 ) -> Option<String> {
     let mut sections = Vec::new();
     if output_path.is_some() {
-        sections.push("IMPORTANT: Your final response will be saved to a file. Write ONLY the requested deliverable content in your final response. Do NOT include planning, reasoning, chain-of-thought, or meta-commentary. The file should contain only the finished work product.".to_string());
+        sections.push(
+            "Your final response will be saved to a file. Return only the finished deliverable.".to_string(),
+        );
     }
     if let Some(path) = result_file {
-        sections.push(format!("<aid-result-file>{path}</aid-result-file>\nWrite your structured findings/results to the file specified above. This file will be preserved as the task's official result."));
+        sections.push(format!(
+            "<aid-result-file>{path}</aid-result-file>\n\
+             Write results here. This file will be preserved as the task's official result."
+        ));
     }
     (!sections.is_empty()).then(|| sections.join("\n\n"))
 }

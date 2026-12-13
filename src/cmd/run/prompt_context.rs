@@ -185,6 +185,13 @@ fn compact_type_label(memory_type: &MemoryType) -> &'static str {
 pub(super) fn format_knowledge_block(
     team_id: &str, entries: &[&KnowledgeEntry], omitted: usize, omissions: &mut Vec<String>,
 ) -> String {
+    let body = format_knowledge_entries(entries, omitted, omissions);
+    format!("[Team Knowledge — {team_id}]\n{body}")
+}
+
+pub(super) fn format_knowledge_entries(
+    entries: &[&KnowledgeEntry], omitted: usize, omissions: &mut Vec<String>,
+) -> String {
     let mut blocks: Vec<String> = entries.iter()
         .map(|entry| format_entry_block(entry, omissions)).collect();
     if omitted > 0 {
@@ -192,8 +199,10 @@ pub(super) fn format_knowledge_block(
         blocks.push(format!("[... {note} ...]"));
         omissions.push(note);
     }
-    format!("[Team Knowledge — {team_id}]\n{}", blocks.join("\n\n"))
+    blocks.join("\n\n")
 }
+
+pub(super) const INLINE_KNOWLEDGE_BYTES: usize = 500;
 
 pub(super) fn format_entry_block(entry: &KnowledgeEntry, omissions: &mut Vec<String>) -> String {
     let mut line = String::new();
@@ -209,10 +218,11 @@ pub(super) fn format_entry_block(entry: &KnowledgeEntry, omissions: &mut Vec<Str
     line.push_str(&entry.description);
     if let Some(content) = &entry.content {
         line.push('\n');
-        if content.len() > 500 {
-            let truncated = &content[..content.floor_char_boundary(500)];
+        if content.len() > INLINE_KNOWLEDGE_BYTES {
+            let cut = content.floor_char_boundary(INLINE_KNOWLEDGE_BYTES);
+            let truncated = &content[..cut];
             line.push_str(truncated);
-            let count = content[content.floor_char_boundary(500)..].chars().count();
+            let count = content[cut..].chars().count();
             let note = format!("Knowledge: {count} characters of entry omitted");
             omissions.push(note.clone());
             line.push_str(&format!("... [{note}]..."));

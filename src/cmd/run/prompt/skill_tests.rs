@@ -18,6 +18,7 @@ fn inject_skill_includes_gotchas_scripts_and_references_for_folder_skill() {
     std::fs::write(dir.join("scripts").join("check.sh"), "").unwrap();
     std::fs::write(dir.join("references").join("api.md"), "").unwrap();
 
+    std::fs::write(dir.join("references").join(".gitkeep"), "").unwrap();
     let long_prompt = "x".repeat(250);
     let injected = inject_skill(
         &long_prompt,
@@ -32,6 +33,8 @@ fn inject_skill_includes_gotchas_scripts_and_references_for_folder_skill() {
     assert!(injected.contains("--- Gotchas ---\ngeneral\n\nagent"));
     assert!(injected.contains("--- Methodology ---\nmethod"));
     assert!(injected.contains("--- Available Scripts ---"));
+    assert_eq!(injected.matches("check.sh").count(), 1);
+    assert!(!injected.contains(".gitkeep"));
     assert!(injected.contains(&format!("- {}", dir.join("scripts").join("check.sh").display())));
     assert!(injected.contains("--- References (read on demand) ---"));
     assert!(injected.contains(&format!("- {}", dir.join("references").join("api.md").display())));

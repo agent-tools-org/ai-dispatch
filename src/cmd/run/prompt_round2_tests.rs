@@ -171,3 +171,21 @@ fn round2_preservation_project_knowledge_caps_warn() {
     assert!(prompt.contains("Knowledge: 1 eligible entries omitted"));
     assert!(warning(&store).contains("Knowledge: 1 eligible entries omitted"));
 }
+
+#[test]
+fn compact_prompt_keeps_project_knowledge_discoverable_without_inline_bodies() {
+    let temp = crate::support::test_env::TestHome::new();
+    let dir = project::project_knowledge_dir(temp.path());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("guide.md"), "full guide text".repeat(80)).unwrap();
+    std::fs::write(
+        dir.join("KNOWLEDGE.md"),
+        "- [rust memory](guide.md) — allocator reference\n- [python build] — unrelated detail\n",
+    ).unwrap();
+    let store = Store::open_memory().unwrap();
+    let args = RunArgs { prompt: "Inspect rust memory".into(), ..Default::default() };
+    let text = bundle(&store, &args, temp.path()).effective_prompt;
+    assert!(text.contains("[rust memory](.aid/knowledge/guide.md) — allocator reference"));
+    assert!(!text.contains("full guide text"));
+    assert!(!text.contains("unrelated detail"));
+}

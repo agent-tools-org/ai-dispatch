@@ -18,7 +18,8 @@ pub(crate) fn resolve_prompt(prompt: &str, template: Option<&str>) -> Result<Str
 }
 
 const RUST_CACHE_PROMPT_LINE: &str =
-    "Rust project: CARGO_TARGET_DIR points at a warm shared target; do not override. Use 'aid build' for cargo check/clippy (clean, deduplicated compiler errors). Use 'aid test' for tests — zero-match filters fail and digests name which tests ran.";
+    "Rust project: CARGO_TARGET_DIR points at a warm shared target; do not override. \
+     Use `aid build` and `aid test` unless the project specifies a gate.";
 const BATCH_SIBLING_LIMIT: usize = 10;
 const BATCH_SIBLING_PROMPT_LIMIT: usize = 80;
 
@@ -117,22 +118,14 @@ fn append_skill_resources(name: &str, sections: &mut Vec<String>) {
     let scripts = skills::load_skill_scripts(name);
     if !scripts.is_empty() {
         sections.push(
-            format!(
-                "{}\n{}",
-                skills::format_script_instructions(&scripts)
-                    .replacen("--- Available Tools ---", "--- Available Scripts ---", 1),
-                scripts
-                    .iter()
-                    .map(|script| format!("- {}", script.path.display()))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            ),
+            skills::format_script_instructions(&scripts)
+                .replacen("--- Available Tools ---", "--- Available Scripts ---", 1),
         );
     }
     let references = skills::list_skill_references(name);
     if !references.is_empty() {
         sections.push(format!(
-            "--- References (read on demand) ---\nFor detailed reference, read these files when needed:\n{}",
+            "--- References (read on demand) ---\n{}",
             references
                 .iter()
                 .map(|path| format!("- {path}"))

@@ -147,3 +147,27 @@ fn network_flag_enables_profile_network_for_fresh_and_resume() {
         }
     }
 }
+
+#[test]
+fn compact_prompt_noop_marker_is_write_only_for_fresh_and_resumed_turns() {
+    for read_only in [true, false] {
+        for resume in [true, false] {
+            let opts = RunOpts {
+                read_only,
+                result_file: Some("result.md".into()),
+                session_id: resume.then(|| "saved-session".into()),
+                ..Default::default()
+            };
+            let cmd = CodexAgent.build_command_with_context(
+                "Inspect README.md",
+                &opts,
+                crate::agent::CommandContext { durable_codex_home: false, writable_roots: vec![] },
+            ).unwrap();
+            let args = crate::support::test_command::args(&cmd);
+            let text = args.iter().find(|arg| arg.contains("Inspect README.md")).unwrap();
+            assert_eq!(text.contains("READ-ONLY MODE"), read_only);
+            assert_eq!(text.contains("NO_CHANGES_NEEDED"), !read_only);
+            assert_eq!(text.contains("empty commit"), !read_only);
+        }
+    }
+}

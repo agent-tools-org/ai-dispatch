@@ -60,7 +60,12 @@ fn project_index(root: &std::path::Path) -> Vec<crate::config::team::KnowledgeEn
     let base = project::project_knowledge_dir(std::path::Path::new(""));
     for entry in &mut entries {
         if let Some(path) = &mut entry.path {
-            *path = base.join(&*path).display().to_string();
+            if path.starts_with('#') {
+                *path = format!("KNOWLEDGE.md{path}");
+            }
+            if !path.contains("://") {
+                *path = base.join(&*path).display().to_string();
+            }
             if let Some(body) = entry.content.as_ref()
                 && body.len() > prompt_context::INLINE_KNOWLEDGE_BYTES
             {

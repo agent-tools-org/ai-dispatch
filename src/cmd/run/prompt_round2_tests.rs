@@ -189,3 +189,22 @@ fn compact_prompt_keeps_project_knowledge_discoverable_without_inline_bodies() {
     assert!(!text.contains("full guide text"));
     assert!(!text.contains("unrelated detail"));
 }
+
+#[test]
+fn project_links_preserve_external_urls_and_resolve_local_anchors() {
+    let temp = crate::support::test_env::TestHome::new();
+    let dir = project::project_knowledge_dir(temp.path());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("KNOWLEDGE.md"),
+        "- [rust memory](https://example.org/alloc#heap) — online guide\n\
+         - [rust memory](#references) — index section\n\
+         - [rust memory](guide.md#heap) — local guide\n",
+    ).unwrap();
+    let store = Store::open_memory().unwrap();
+    let args = RunArgs { prompt: "Inspect rust memory".into(), ..Default::default() };
+    let text = bundle(&store, &args, temp.path()).effective_prompt;
+    assert!(text.contains("](https://example.org/alloc#heap)"));
+    assert!(text.contains("](.aid/knowledge/KNOWLEDGE.md#references)"));
+    assert!(text.contains("](.aid/knowledge/guide.md#heap)"));
+}

@@ -97,6 +97,16 @@ impl Store {
         Ok(())
     }
 
+    /// Settle an existing batch placeholder without changing a concurrent stop.
+    pub(crate) fn skip_batch_waiter(&self, id: &str, category: &str) -> Result<bool> {
+        let rows = self.db().execute(
+            "UPDATE tasks SET status='skipped', category=?2, completed_at=?3, duration_ms=0
+             WHERE id=?1 AND status='waiting'",
+            params![id, category, Local::now().to_rfc3339()],
+        )?;
+        Ok(rows == 1)
+    }
+
     #[cfg(test)]
     /// Replace a waiting task's row with full task data (called when dispatch begins).
     /// The only legal move is the waiting row -> the dispatch status; anything else
@@ -120,8 +130,11 @@ impl Store {
         } else {
             task.agent.as_str()
         };
+        // A waiting placeholder may predate dispatch by hours. The full pending
+        // row starts its preparation budget when the scheduler claims the slot.
         let rows = self.db().execute(
             "UPDATE tasks SET agent=?2, prompt=?3, resolved_prompt=?4, status=?5,
+             created_at=CASE WHEN ?5='pending' THEN ?33 ELSE created_at END,
              parent_task_id=?6, workgroup_id=?7, caller_kind=?8, caller_session_id=?9,
              agent_session_id=?10, repo_path=?11, project_id=?12, worktree_path=?13, worktree_branch=?14,
              final_head_sha=?15, final_branch=?16, start_sha=?17, log_path=?18, output_path=?19, model=?20, verify=?21,
@@ -146,6 +159,7 @@ impl Store {
                 task.delivery_assessment.map(|value| value.as_str()),
                 task.effective_dir,
                 origin == DispatchOrigin::ExplicitRetry,
+                task.created_at.to_rfc3339(),
             ],
         )?;
         if rows == 0 {

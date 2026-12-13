@@ -2,8 +2,6 @@
 // Exports: (tests only)
 // Deps: super::shared + batch_helpers
 use super::shared::make_task;
-use crate::store::Store;
-use std::sync::Arc;
 
 use super::super::batch_helpers::trigger_conditional;
 use super::super::batch_types::BatchTaskOutcome;
@@ -41,18 +39,17 @@ fn trigger_failure_marks_target() {
 
 #[test]
 fn conditional_task_stays_dormant_until_triggered() {
-    let store = Arc::new(Store::open_memory().unwrap());
     let tasks = vec![make_task("first", false, Some("second")), make_task("second", true, None)];
     let deps = vec![Vec::new(), Vec::new()];
     let started = vec![false; 2];
     let mut outcomes = vec![None; 2];
     let triggered = vec![true, false];
     let ready =
-        find_ready_tasks(&store, &tasks, &deps, &started, &mut outcomes, &triggered).unwrap();
+        find_ready_tasks(&tasks, &deps, &started, &mut outcomes, &triggered);
     assert_eq!(ready, vec![0]);
     let triggered = vec![true, true];
     let ready =
-        find_ready_tasks(&store, &tasks, &deps, &started, &mut outcomes, &triggered).unwrap();
+        find_ready_tasks(&tasks, &deps, &started, &mut outcomes, &triggered);
     assert_eq!(ready, vec![0, 1]);
 }
 

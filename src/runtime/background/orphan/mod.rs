@@ -60,11 +60,15 @@ where
 
 pub(super) fn latest_activity(store: &Store, task: &Task) -> Result<TaskActivity> {
     let (event_count, last_event) = store.liveness_summary(task.id.as_str())?;
+    let start = store.execution_start(task.id.as_str())?;
+    let last_event = last_event.filter(|(at, _)| start.is_none_or(|start| *at >= start));
+    let event_count = if last_event.is_some() { event_count } else { 0 };
+    let started_at = start.unwrap_or(task.created_at);
     let mut timestamp = last_event
         .as_ref()
         .map(|(timestamp, _)| *timestamp)
-        .unwrap_or(task.created_at);
-    let has_agent_bytes = agent_has_produced_bytes(task.id.as_str(), task.created_at);
+        .unwrap_or(started_at);
+    let has_agent_bytes = agent_has_produced_bytes(task.id.as_str(), started_at);
     if let Some(bytes_at) = agent_bytes_mtime(task.id.as_str())
         && bytes_at > timestamp
     {

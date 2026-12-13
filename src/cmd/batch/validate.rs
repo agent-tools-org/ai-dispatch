@@ -7,9 +7,8 @@ use crate::agent::classifier;
 use crate::batch;
 use crate::routing::rate_limit;
 use crate::store::Store;
-use crate::types::{AgentKind, Task, TaskId, TaskOutcome, TaskStatus, VerifyStatus};
+use crate::types::TaskOutcome;
 use anyhow::Result;
-use chrono::Local;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 pub(super) fn validate_batch_config(
@@ -79,13 +78,12 @@ pub(super) fn rate_limit_precheck(tasks: &[batch::BatchTask]) {
     );
 }
 pub(super) fn find_ready_tasks(
-    store: &Arc<Store>,
     tasks: &[batch::BatchTask],
     dependencies: &[Vec<usize>],
     started: &[bool],
     outcomes: &mut [Option<BatchTaskOutcome>],
     triggered: &[bool],
-) -> Result<Vec<usize>> {
+) -> Vec<usize> {
     let mut ready = Vec::new();
     for task_idx in 0..tasks.len() {
         if started[task_idx] || outcomes[task_idx].is_some() {
@@ -94,8 +92,7 @@ pub(super) fn find_ready_tasks(
         if !triggered[task_idx] {
             continue;
         }
-        if let Some(dep_idx) = failed_dependency(task_idx, dependencies, outcomes) {
-            record_skipped_task(store, tasks, task_idx, dep_idx)?;
+        if failed_dependency(task_idx, dependencies, outcomes).is_some() {
             outcomes[task_idx] = Some(BatchTaskOutcome::Skipped);
             continue;
         }
@@ -103,7 +100,7 @@ pub(super) fn find_ready_tasks(
             ready.push(task_idx);
         }
     }
-    Ok(ready)
+    ready
 }
 pub(super) fn failed_dependency(
     task_idx: usize,
@@ -127,19 +124,18 @@ pub(super) fn pending_dependency(
         .copied()
         .find(|&dep_idx| outcomes[dep_idx].is_none())
 }
-pub(super) fn record_skipped_task(
-    store: &Arc<Store>,
-    tasks: &[batch::BatchTask],
-    task_idx: usize,
-    dep_idx: usize,
-) -> Result<()> {
-    let task_id = insert_skipped_task(store, &tasks[task_idx])?;
-    aid_info!(
-        "[batch] Skipping task {} ({}) because dependency {} failed",
-        task_label(&tasks[task_idx], task_idx),
-        task_id,
-        task_label(&tasks[dep_idx], dep_idx)
-    );
+pub(super) fn record_skipped_task(store: &Store, task: &batch::BatchTask, id: &str) -> Result<()> {
+    let category = task.kind.unwrap_or_else(|| classifier::classify(
+        &task.prompt,
+        classifier::count_file_mentions(&task.prompt.trim().to_lowercase()),
+        task.prompt.chars().count(),
+    ).category);
+    if store.skip_batch_waiter(id, category.label())? {
+        store.update_task_profile(id, crate::types::TaskProfileDeclaration {
+            difficulty: task.difficulty, budget: task.budget, urgency: task.urgency, rigor: task.rigor,
+        })?;
+        aid_info!("[batch] Skipping {id} because a dependency failed");
+    }
     Ok(())
 }
 pub(super) fn load_task_outcome(store: &Arc<Store>, task_id: &str) -> Result<BatchTaskOutcome> {
@@ -232,63 +228,6 @@ fn parallel_dir_conflict_warning(conflict: &SharedDirConflict<'_>) -> String {
         "[aid] Warning: {} tasks target '{}' without worktree isolation. This causes git index.lock contention. Proceeding because --force is set.",
         conflict.count, conflict.dir
     )
-}
-fn insert_skipped_task(store: &Arc<Store>, task: &batch::BatchTask) -> Result<TaskId> {
-    let task_id = TaskId::generate();
-    let now = Local::now();
-    let normalized = task.prompt.trim().to_lowercase();
-    let profile = classifier::classify(
-        &task.prompt,
-        classifier::count_file_mentions(&normalized),
-        task.prompt.chars().count(),
-    );
-    let (agent, custom_agent_name) = match AgentKind::parse_str(&task.agent) {
-        Some(kind) => (kind, None),
-        None => (AgentKind::Custom, Some(task.agent.clone())),
-    };
-    store.insert_task(&Task {
-        id: task_id.clone(),
-        agent,
-        custom_agent_name,
-        prompt: task.prompt.clone(),
-        resolved_prompt: None,
-        category: Some(task.kind.unwrap_or(profile.category).label().to_string()),
-        status: TaskStatus::Skipped,
-        parent_task_id: None,
-        workgroup_id: task.group.clone(),
-        caller_kind: None,
-        caller_session_id: None,
-        agent_session_id: None,
-        repo_path: None, project_id: None,
-        worktree_path: None, effective_dir: None,
-        worktree_branch: None,
-        final_head_sha: None,
-        final_branch: None,
-        start_sha: None,
-        log_path: None,
-        output_path: None,
-        tokens: None,
-        prompt_tokens: None,
-        duration_ms: Some(0),
-        requested_model: None,
-        observed_model: None,
-        attribution_source: None,
-        cost_usd: None,
-        exit_code: None,
-        verify: task.verify.clone(),
-        verify_status: VerifyStatus::Skipped,
-        pending_reason: None,
-        read_only: task.read_only,
-        budget: task.budget.is_some_and(crate::types::TaskBudget::uses_budget_mode),
-        audit_verdict: None,
-        audit_report_path: None,
-        delivery_assessment: None,
-        created_at: now,
-        completed_at: Some(now),
-    })?;
-    store.update_task_profile(task_id.as_str(), crate::types::TaskProfileDeclaration {
-        difficulty: task.difficulty, budget: task.budget, urgency: task.urgency, rigor: task.rigor })?;
-    Ok(task_id)
 }
 struct SharedDirConflict<'a> {
     dir: &'a str,

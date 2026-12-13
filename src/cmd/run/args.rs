@@ -85,6 +85,9 @@ pub struct RunArgs {
     pub env_forward: Option<Vec<String>>,
     pub judge_retry: bool,
     pub existing_task_id: Option<TaskId>,
+    /// A scheduler reservation can only transition from WAIT, never allocate a replacement.
+    #[serde(skip)]
+    pub(crate) batch_waiter: bool,
     pub timeout: Option<u64>,
     pub idle_timeout_secs: Option<u64>,
     pub timeout_policy: crate::config::timeout_policy::TimeoutPolicy,
@@ -217,6 +220,7 @@ impl Default for RunArgs {
             env_forward: None,
             judge_retry: false,
             existing_task_id: None,
+            batch_waiter: false,
             timeout: None,
             idle_timeout_secs: None,
             timeout_policy: crate::config::timeout_policy::TimeoutPolicy::default(),

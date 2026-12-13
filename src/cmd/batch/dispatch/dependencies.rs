@@ -47,6 +47,7 @@ struct DependencyRun<'a> {
     retried: Vec<bool>,
     triggered: Vec<bool>,
     active: Vec<(usize, String)>,
+    fallback_queue: std::collections::VecDeque<usize>,
     task_ids: Vec<String>,
     wait_tracker: ReadyWaitTracker,
 }
@@ -61,12 +62,12 @@ impl<'a> DependencyRun<'a> {
         shared_dir_path: Option<&'a str>,
         repo_root: Option<&'a str>,
     ) -> Result<Self> {
-        let waiting_ids = Self::precreate(&store, tasks);
         let name_map = batch::task_name_map(tasks)?;
         let success_targets =
             resolve_hook_targets(tasks, &name_map, |task| task.on_success.as_deref())?;
         let failure_targets =
             resolve_hook_targets(tasks, &name_map, |task| task.on_fail.as_deref())?;
+        let waiting_ids = Self::precreate(&store, tasks)?;
         let started = vec![false; tasks.len()];
         let outcomes: Vec<Option<BatchTaskOutcome>> = vec![None; tasks.len()];
         let retried = vec![false; tasks.len()];
@@ -90,44 +91,61 @@ impl<'a> DependencyRun<'a> {
             retried,
             triggered,
             active,
+            fallback_queue: Default::default(),
             task_ids,
             wait_tracker,
         })
     }
-    fn precreate(store: &Arc<Store>, tasks: &[batch::BatchTask]) -> Vec<String> {
-        // Pre-create all tasks with Waiting status so they're visible in TUI immediately
-        tasks
-            .iter()
-            .enumerate()
-            .map(|(i, task)| {
-                let id = task
-                    .id
-                    .as_ref()
-                    .filter(|s| crate::support::sanitize::is_valid_task_id(s))
-                    .map(|s| crate::types::TaskId(s.clone()))
-                    .unwrap_or_else(crate::types::TaskId::generate);
-                let agent = task.agent.as_str();
-                if let Err(e) = store.insert_waiting_task(
-                    id.as_str(),
-                    agent,
-                    &task.prompt,
-                    None,
-                    task.group.as_deref(),
-                    task.dir.as_deref(),
-                    task.worktree.as_deref(),
-                    task.model.as_deref(),
-                    task.verify.as_deref(),
-                    task.read_only,
-                    task.budget
-                        .is_some_and(crate::types::TaskBudget::uses_budget_mode),
-                ) {
-                    aid_warn!("[aid] Warning: failed to pre-create task {i}: {e}");
+
+    fn precreate(store: &Store, tasks: &[batch::BatchTask]) -> Result<Vec<String>> {
+        let mut ids = Vec::<String>::with_capacity(tasks.len());
+        for task in tasks {
+            match Self::reserve(store, task) {
+                Ok(id) => ids.push(id),
+                Err(error) => {
+                    for id in ids {
+                        crate::task::lifecycle::mark_skipped(store, &id)?;
+                    }
+                    return Err(error);
                 }
-                id.to_string()
-            })
-            .collect()
+            }
+        }
+        Ok(ids)
+    }
+
+    fn reserve(store: &Store, task: &batch::BatchTask) -> Result<String> {
+        let requested = task.id.as_deref().filter(|id| crate::support::sanitize::is_valid_task_id(id));
+        for attempt in 1..=99 {
+            let id = match requested {
+                Some(id) if attempt == 1 => id.to_owned(),
+                Some(id) => {
+                    let suffix = format!("-{attempt}");
+                    format!("{}{suffix}", &id[..id.len().min(64 - suffix.len())])
+                }
+                None => crate::types::TaskId::generate().to_string(),
+            };
+            let result = store.insert_waiting_task(
+                &id, &task.agent, &task.prompt, None, task.group.as_deref(), task.dir.as_deref(),
+                task.worktree.as_deref(), task.model.as_deref(), task.verify.as_deref(), task.read_only,
+                task.budget.is_some_and(crate::types::TaskBudget::uses_budget_mode),
+            );
+            match result {
+                Ok(()) => return Ok(id),
+                Err(error) if matches!(
+                    error.downcast_ref::<rusqlite::Error>(),
+                    Some(rusqlite::Error::SqliteFailure(e, _))
+                        if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY
+                ) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        anyhow::bail!("Could not reserve a unique batch task ID after 99 attempts")
     }
 }
 
 #[path = "dependencies_phases.rs"]
 mod phases;
+
+#[cfg(test)]
+#[path = "dependencies_tests.rs"]
+mod tests;

@@ -45,6 +45,8 @@ async fn explicit_retry_batch_stopped_parent_launches() {
     );
     let log = std::fs::read_to_string(paths::log_path(child.id.as_str())).unwrap();
     assert!(log.contains("batch-retried"));
+    retry_failed(store.clone(), "wg-explicit", None, false).await.unwrap();
+    assert_eq!(store.list_tasks_by_group("wg-explicit").unwrap().len(), 2);
 }
 
 fn install_explicit_retry_agent(repo: &std::path::Path) {
@@ -68,4 +70,27 @@ fn install_explicit_retry_agent(repo: &std::path::Path) {
         ),
     )
     .unwrap();
+}
+
+#[tokio::test]
+async fn lifecycle_round_batch_retry_skips_replaced_attempts() {
+    let _home = crate::support::test_env::TestHome::with_dirs();
+    let repo = TempDir::new().unwrap();
+    install_explicit_retry_agent(repo.path());
+    let store = Arc::new(Store::open_memory().unwrap());
+    for (i, status) in [TaskStatus::Running, TaskStatus::Done].into_iter().enumerate() {
+        let mut parent = make_task(&format!("t-attempt-{i}"), AgentKind::Custom);
+        parent.custom_agent_name = Some("batch-explicit".into());
+        parent.workgroup_id = Some("wg-attempts".into());
+        parent.read_only = true;
+        set_repo(&mut parent, &repo);
+        store.insert_task(&parent).unwrap();
+        let mut child = parent.clone();
+        child.id = TaskId(format!("t-retry-{i}"));
+        child.parent_task_id = Some(parent.id.to_string());
+        child.status = status;
+        store.insert_task_with_origin(&child, crate::types::DispatchOrigin::ExplicitRetry).unwrap();
+    }
+    retry_failed(store.clone(), "wg-attempts", None, false).await.unwrap();
+    assert_eq!(store.list_tasks_by_group("wg-attempts").unwrap().len(), 4);
 }

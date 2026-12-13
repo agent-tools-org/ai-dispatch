@@ -17,6 +17,17 @@ use super::super::schema::row_to_task;
 use crate::types::{ACTIVE_TASK_STATUSES, AgentKind, Task, TaskFilter, TaskStatus};
 
 impl Store {
+    /// The execution budget begins at the first RUN transition. Legacy rows may lack it.
+    pub(crate) fn execution_start(&self, id: &str) -> Result<Option<chrono::DateTime<Local>>> {
+        let raw = self.db().query_row(
+            "SELECT started_at FROM tasks WHERE id = ?1",
+            [id],
+            |row| row.get::<_, Option<String>>(0),
+        ).optional()?.flatten();
+        raw.map(|value| Ok(chrono::DateTime::parse_from_rfc3339(&value)?.with_timezone(&Local)))
+            .transpose()
+    }
+
     #[cfg(feature = "web")]
     pub fn started_at_batch(&self, task_ids: &[&str]) -> Result<HashMap<String, String>> {
         if task_ids.is_empty() {
@@ -217,6 +228,19 @@ impl Store {
         )?;
         let rows = stmt.query_map(params![session_id], row_to_task)?;
         rows.map(|row| row?).collect()
+    }
+
+    /// Ordinary subtasks also have parents. Only explicit retries supersede an attempt.
+    pub(crate) fn retried_group_parents(&self, group_id: &str) -> Result<std::collections::HashSet<String>> {
+        let conn = self.db();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT parent_task_id FROM tasks
+             WHERE workgroup_id = ?1 AND parent_task_id IS NOT NULL
+             AND CASE WHEN json_valid(dispatch_args)
+                 THEN json_extract(dispatch_args, '$.origin') = 'explicit_retry' ELSE 0 END",
+        )?;
+        let rows = stmt.query_map([group_id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn list_tasks_by_group(&self, group_id: &str) -> Result<Vec<Task>> {

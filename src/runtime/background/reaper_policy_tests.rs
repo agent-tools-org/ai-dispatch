@@ -197,3 +197,52 @@ fn reaper_kills_processes_even_when_row_is_already_terminal() {
         "processes must be killed despite terminal row"
     );
 }
+
+#[test]
+fn lifecycle_round_queue_time_does_not_consume_worker_or_startup_budget() {
+    let (_home, store) = crate::support::test_env::TestHome::with_dirs().store();
+    for (id, pid) in [("t-fresh-live", Some(202)), ("t-fresh-start", None)] {
+        let mut task = make_task(id, TaskStatus::Waiting);
+        task.created_at = Local::now() - Duration::hours(25);
+        store.insert_task(&task).unwrap();
+        assert!(crate::task::lifecycle::mark_running(&store, &task.id).unwrap());
+        save_spec(&BackgroundRunSpec {
+            worker_pid: pid,
+            max_duration_secs: Some(30),
+            ..make_spec(id)
+        }).unwrap();
+    }
+
+    let cleaned = check_zombie_tasks_with(&store, |_| true).unwrap();
+    assert!(cleaned.is_empty(), "{cleaned:?}");
+    assert_eq!(store.list_running_tasks().unwrap().len(), 2);
+}
+
+#[test]
+fn lifecycle_round_dead_worker_with_unwritable_stderr_does_not_block_other_recovery() {
+    let (_home, store) = crate::support::test_env::TestHome::with_dirs().store();
+    for id in ["t-dead-normal", "t-dead-logs"] {
+        store.insert_task(&make_task(id, TaskStatus::Running)).unwrap();
+        save_spec(&make_spec(id)).unwrap();
+    }
+    std::fs::create_dir_all(paths::stderr_path("t-dead-logs")).unwrap();
+    let cleaned = check_zombie_tasks_with(&store, |_| false).unwrap();
+    assert_eq!(cleaned.len(), 2);
+    for id in ["t-dead-normal", "t-dead-logs"] {
+        assert_eq!(store.get_task(id).unwrap().unwrap().status, TaskStatus::Failed);
+        assert!(store.latest_error(id).unwrap().contains(ZOMBIE_FAILURE_DETAIL));
+    }
+    assert!(check_zombie_tasks_with(&store, |_| false).unwrap().is_empty());
+}
+
+#[test]
+fn lifecycle_round_newly_claimed_batch_placeholder_gets_a_pending_budget() {
+    let (_home, store) = crate::support::test_env::TestHome::with_dirs().store();
+    let mut waiting = make_task("t-old-placeholder", TaskStatus::Waiting);
+    waiting.created_at = Local::now() - Duration::minutes(20);
+    store.insert_task(&waiting).unwrap();
+    let pending = make_task(waiting.id.as_str(), TaskStatus::Pending);
+    store.replace_waiting_task(&pending).unwrap();
+    assert!(cleanup_stale_pending_tasks(&store).unwrap().is_empty());
+    assert_eq!(store.get_task(waiting.id.as_str()).unwrap().unwrap().status, TaskStatus::Pending);
+}

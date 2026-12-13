@@ -4,9 +4,7 @@
 use super::*;
 use crate::support::paths::AidHomeGuard;
 use crate::routing::rate_limit;
-use crate::store::Store;
-use crate::types::TaskOutcome;
-use std::sync::Arc;
+use crate::types::{AgentKind, TaskOutcome};
 use tempfile::TempDir;
 
 fn stub_task(name: &str, depends_on: Option<Vec<&str>>) -> batch::BatchTask {
@@ -74,7 +72,6 @@ fn parallel_same_dir_readonly_excluded() {
 
 #[test]
 fn find_ready_dispatches_when_individual_dep_satisfied() {
-    let store = Arc::new(Store::open_memory().unwrap());
     let tasks = vec![
         stub_task("A", None),
         stub_task("B", Some(vec!["A"])),
@@ -85,12 +82,12 @@ fn find_ready_dispatches_when_individual_dep_satisfied() {
     let mut outcomes: Vec<Option<BatchTaskOutcome>> = vec![None; 4];
     let started = vec![false; 4];
     let triggered = vec![true; tasks.len()];
-    let ready = find_ready_tasks(&store, &tasks, &deps, &started, &mut outcomes, &triggered).unwrap();
+    let ready = find_ready_tasks(&tasks, &deps, &started, &mut outcomes, &triggered);
     assert_eq!(ready, vec![0]);
 
     let mut outcomes = vec![Some(BatchTaskOutcome::Done), None, None, None];
     let started = vec![true, false, false, false];
-    let ready = find_ready_tasks(&store, &tasks, &deps, &started, &mut outcomes, &triggered).unwrap();
+    let ready = find_ready_tasks(&tasks, &deps, &started, &mut outcomes, &triggered);
     assert_eq!(ready, vec![1, 2]);
 
     let mut outcomes = vec![
@@ -100,7 +97,7 @@ fn find_ready_dispatches_when_individual_dep_satisfied() {
         None,
     ];
     let started = vec![true, true, true, false];
-    let ready = find_ready_tasks(&store, &tasks, &deps, &started, &mut outcomes, &triggered).unwrap();
+    let ready = find_ready_tasks(&tasks, &deps, &started, &mut outcomes, &triggered);
     assert!(ready.is_empty());
 
     let mut outcomes = vec![
@@ -110,19 +107,18 @@ fn find_ready_dispatches_when_individual_dep_satisfied() {
         None,
     ];
     let started = vec![true, true, true, false];
-    let ready = find_ready_tasks(&store, &tasks, &deps, &started, &mut outcomes, &triggered).unwrap();
+    let ready = find_ready_tasks(&tasks, &deps, &started, &mut outcomes, &triggered);
     assert_eq!(ready, vec![3]);
 }
 
 #[test]
 fn find_ready_skips_tasks_with_failed_deps() {
-    let store = Arc::new(Store::open_memory().unwrap());
     let tasks = vec![stub_task("A", None), stub_task("B", Some(vec!["A"]))];
     let deps = vec![vec![], vec![0]];
     let mut outcomes = vec![Some(BatchTaskOutcome::Failed), None];
     let started = vec![true, false];
     let triggered = vec![true; tasks.len()];
-    let ready = find_ready_tasks(&store, &tasks, &deps, &started, &mut outcomes, &triggered).unwrap();
+    let ready = find_ready_tasks(&tasks, &deps, &started, &mut outcomes, &triggered);
     assert!(ready.is_empty());
     assert_eq!(outcomes[1], Some(BatchTaskOutcome::Skipped));
 }

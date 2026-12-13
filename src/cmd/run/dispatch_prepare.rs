@@ -153,6 +153,8 @@ where
     )?;
     if args.policy.is_some() {
         super::caller_owned::claim(store, &task, args)?;
+    } else if std::mem::take(&mut args.batch_waiter) {
+        store.replace_waiting_task_with_origin(&task, args.origin)?;
     } else {
         insert_task_claiming_id(store, &mut task, &mut task_id, &mut log_path, explicit_id, args.origin)?;
     }

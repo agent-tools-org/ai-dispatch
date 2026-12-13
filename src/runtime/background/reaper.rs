@@ -88,7 +88,8 @@ where
             cleaned.push(task_id.to_string());
             return Ok(());
         }
-        let elapsed_secs = (Local::now() - task.created_at).num_seconds();
+        let elapsed_secs = (Local::now() - store.execution_start(task_id)?.unwrap_or(task.created_at))
+            .num_seconds();
         let max_duration_secs = spec
             .max_duration_secs
             .unwrap_or_else(|| {
@@ -123,7 +124,7 @@ fn cleanup_missing_pid_task(
     cleaned: &mut Vec<String>,
 ) -> Result<()> {
     let task_id = task.id.as_str();
-    let age_secs = (Local::now() - task.created_at).num_seconds();
+    let age_secs = (Local::now() - store.execution_start(task_id)?.unwrap_or(task.created_at)).num_seconds();
     if age_secs < 60 {
         return Ok(());
     }
@@ -171,7 +172,7 @@ fn cleanup_old_running_tasks(
         if cleaned.iter().any(|id| id == task_id) {
             continue;
         }
-        let elapsed = (Local::now() - task.created_at).num_hours();
+        let elapsed = (Local::now() - store.execution_start(task_id)?.unwrap_or(task.created_at)).num_hours();
         let Ok(spec) = load_spec_for_reaper(task_id) else { continue; };
         let max_run_hours = spec.as_ref().map(|spec| {
             crate::config::timeout_policy::TimeoutPolicy::from_env(spec.env.as_ref()).hard_cap_hours()
@@ -193,7 +194,7 @@ fn cleanup_old_running_tasks(
 pub(crate) fn cleanup_stale_pending_tasks(store: &Store) -> Result<Vec<String>> {
     let now = Local::now();
     let mut cleaned = Vec::new();
-    for task in store.list_tasks(TaskFilter::All)? {
+    for task in store.list_tasks(TaskFilter::Active)? {
         if task.status != TaskStatus::Pending {
             continue;
         }
@@ -265,7 +266,11 @@ pub(super) fn record_failure_skip_notify(store: &Store, task_id: &str, stderr_de
     }
     let stderr_path = paths::stderr_path(task_id);
     use std::io::Write;
-    writeln!(std::fs::OpenOptions::new().create(true).append(true).open(&stderr_path)?, "{stderr_detail}")?;
+    if let Err(error) = std::fs::OpenOptions::new().create(true).append(true).open(&stderr_path)
+        .and_then(|mut file| writeln!(file, "{stderr_detail}"))
+    {
+        aid_warn!("[aid] Could not append worker error for {task_id}: {error}");
+    }
     crate::runtime::pty::watch::append_failed_terminal_sentinel(
         &TaskId(task_id.to_string()),
         &paths::log_path(task_id),

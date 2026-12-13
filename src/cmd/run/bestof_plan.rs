@@ -43,6 +43,8 @@ pub(super) fn racer_args(
     child.judge = None;
     child.announce = false;
     child.best_of = None;
+    // Candidates have their own IDs and cannot claim the batch's placeholder.
+    child.batch_waiter = false;
     child
 }
 
@@ -167,11 +169,13 @@ mod tests {
         }
         let parent = RunArgs {
             agent_name: "codex".into(), model: Some("parent-model".into()), session_id: Some("parent-session".into()),
+            batch_waiter: true,
             budget: true, force_default_model: true, best_of: Some(2), judge: Some("codex".into()), announce: true,
             ..Default::default()
         };
         for candidate in candidates().iter().filter(|c| c.launchable(None)) {
             let mut child = racer_args(&parent, candidate);
+            assert!(!child.batch_waiter);
             assert_eq!(child.model, candidate.model);
             assert_eq!(child.model_source, ModelSource::Advised);
             assert!(!child.force_default_model);

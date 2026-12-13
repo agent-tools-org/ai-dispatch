@@ -42,10 +42,12 @@ pub async fn retry_failed(
 ) -> Result<()> {
     crate::support::sanitize::validate_workgroup_id(group_id)?;
     let tasks = store.list_tasks_by_group(group_id)?;
+    let superseded = store.retried_group_parents(group_id)?;
     let total = tasks.len();
     let retry_tasks: Vec<_> = tasks
         .into_iter()
         .filter(|task| should_retry_task(task.status, include_waiting))
+        .filter(|task| !superseded.contains(task.id.as_str()))
         .collect();
     if retry_tasks.is_empty() {
         println!("No retryable tasks in {group_id}");

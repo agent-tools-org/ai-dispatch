@@ -14,7 +14,9 @@ const ESCALATED_EVENT_DETAIL: &str = "Task marked stalled by aid unstick";
 pub fn run(store: &Store, task_id: &str, message: Option<&str>, escalate: bool) -> Result<()> {
     let task = require_running_task(store, task_id)?;
     if escalate {
-        crate::task::unstick::mark_task_stalled(store, task.id.as_str())?;
+        if !crate::task::unstick::mark_task_stalled(store, task.id.as_str())? {
+            bail!("Task {task_id} changed state before escalation");
+        }
         store.insert_event(&TaskEvent::new(
             TaskId(task.id.as_str().to_string()),
             EventKind::Milestone,
@@ -56,6 +58,9 @@ fn require_running_task(store: &Store, task_id: &str) -> Result<crate::types::Ta
     let task = store
         .get_task(task_id)?
         .ok_or_else(|| anyhow!("Task {task_id} not found"))?;
+    if task.is_verifying() {
+        bail!("Task {task_id} is verifying its output and has no running agent to unstick");
+    }
     if task.status != TaskStatus::Running {
         bail!("Task {task_id} is {} — can only unstick running tasks", task.status.label());
     }
@@ -122,6 +127,23 @@ mod tests {
         assert!(error.to_string().contains("worker process is dead"));
         assert!(store.list_messages_for_task("t-dead").unwrap().is_empty());
         assert!(!paths::steer_signal_path("t-dead").exists());
+    }
+
+    #[test]
+    fn verification_cannot_be_escalated_to_stalled() {
+        let store = Store::open_memory().unwrap();
+        let id = "t-unstick-verify";
+        let mut task = make_task(id, TaskStatus::Running);
+        task.pending_reason = Some(crate::types::PendingReason::Verifying.as_str().into());
+        task.verify_status = crate::types::VerifyStatus::Pending;
+        task.verify = Some("true".into());
+        store.insert_task(&task).unwrap();
+
+        assert!(run(&store, id, None, true).is_err());
+        assert!(store.get_events(id).unwrap().is_empty());
+        assert!(!store.update_task_status(id, TaskStatus::Stalled).unwrap());
+        assert!(!store.update_task_status(id, TaskStatus::Done).unwrap());
+        assert!(store.get_task(id).unwrap().unwrap().is_verifying());
     }
 
     #[test]

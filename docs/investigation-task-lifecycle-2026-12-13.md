@@ -106,3 +106,22 @@ A worker can record `done` before verification and delivery finish. The batch po
 worker's settlement state and rereads the outcome before resolving dependencies. The `--wait`
 flag follows the final attempts in sequential, parallel and dependency-based batches. The raw
 status field can still show provisional completion to consumers outside the batch scheduler.
+
+## Verification before acceptance
+
+Confirmed at `c944e3ed` with both disabled settlement checks. While a shell verifier was
+blocked on a file, a direct database read returned `done` and a separate `aid accept`
+process accepted the task. Both checks failed before the verifier was released.
+
+The agent exit transaction now keeps a writable task with configured verification in
+`running` with reason `verifying`. Agent usage and exit information are persisted immediately.
+A failed verification moves directly to `failed`. Other recorded outcomes retain their
+existing classifications. Subsequent delivery checks can still refine a provisional success.
+The batch scheduler therefore continues to wait for worker settlement.
+
+Two more regressions were reproduced during the change. An older worker's unsealed
+`done` row with pending verification still allowed acceptance. Also, `unstick --escalate`
+could change a verifying task to `stalled` and prevent its result from settling. Acceptance
+now checks the older row shape, and a conditional status write protects the verifier from
+stale agent controls. A user stop or worker failure can still win. Live verification uses
+its own deadline while the worker hard cap and dead-worker recovery remain in effect.

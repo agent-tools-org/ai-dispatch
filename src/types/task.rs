@@ -75,6 +75,15 @@ pub struct Task {
 }
 
 impl Task {
+    pub(crate) fn is_verifying(&self) -> bool {
+        self.status == TaskStatus::Running
+            && self.pending_reason.as_deref() == Some(super::PendingReason::Verifying.as_str())
+    }
+
+    pub(crate) fn agent_exit_status(&self) -> TaskStatus {
+        if self.is_verifying() { TaskStatus::Done } else { self.status }
+    }
+
     pub fn outcome(&self) -> TaskOutcome {
         TaskOutcome::derive(
             self.status,

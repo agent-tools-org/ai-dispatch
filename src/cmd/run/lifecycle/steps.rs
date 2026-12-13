@@ -65,7 +65,7 @@ pub(super) fn run_verify_scope_phase(
     args: &RunArgs,
     effective_dir: Option<&str>,
     container_name: Option<&str>,
-) {
+) -> Result<()> {
     maybe_verify(
         store,
         task_id,
@@ -73,10 +73,11 @@ pub(super) fn run_verify_scope_phase(
         effective_dir,
         container_name,
     );
-    crate::task::verify::enforce_verify_status(store, task_id);
+    crate::task::verify::settle_verification(store, task_id)?;
     if !args.read_only && !args.scope.is_empty() {
         run_agent::check_scope_violations(store, task_id, &args.scope, effective_dir);
     }
+    Ok(())
 }
 
 pub(super) fn record_skipped_configured_verify(

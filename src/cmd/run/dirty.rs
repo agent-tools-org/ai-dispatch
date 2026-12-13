@@ -119,7 +119,7 @@ async fn maybe_retry_uncommitted(
     let Some(task) = store.get_task(task_id.as_str())? else {
         return Ok(None);
     };
-    if task.status != TaskStatus::Done {
+    if task.agent_exit_status() != TaskStatus::Done {
         return Ok(None);
     }
 

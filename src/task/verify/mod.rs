@@ -194,16 +194,32 @@ pub fn record_verify_status(store: &Store, task_id: &TaskId, result: &VerifyResu
     };
     let _ = store.update_verify_status(task_id.as_str(), status);
 }
-/// Fail a completed task when verification failed.
+/// Publish the agent result after verification, preserving any concurrent stop or failure.
 pub fn enforce_verify_status(store: &Store, task_id: &TaskId) {
-    let Some(task) = store.get_task(task_id.as_str()).ok().flatten() else { return };
-    if task.status == TaskStatus::Done && task.verify_status == VerifyStatus::Failed {
-        match crate::task::lifecycle::fail_completed_verify_gate(store, task_id) {
-            Ok(true) => eprintln!("[aid] Task {task_id} failed because verification failed"),
-            Ok(false) => {}
-            Err(err) => aid_error!("[aid] Failed to enforce verify result for {task_id}: {err}"),
-        }
+    if let Err(err) = settle_verification(store, task_id) {
+        aid_error!("[aid] Failed to enforce verify result for {task_id}: {err}");
     }
+}
+
+pub(crate) fn settle_verification(store: &Store, task_id: &TaskId) -> Result<()> {
+    let Some(task) = store.get_task(task_id.as_str())? else { return Ok(()) };
+    if task.is_verifying() {
+        anyhow::ensure!(task.verify_status != VerifyStatus::Pending,
+            "Task {task_id} has no recorded verification result");
+        let changed = store.finish_agent_verification(task_id.as_str(), task.verify_status)?;
+        if !changed || !task.has_verify_failure() {
+            return Ok(());
+        }
+        crate::task::lifecycle::salvage_failed_task(store, task_id);
+    } else if task.status == TaskStatus::Done && task.has_verify_failure() {
+        if !crate::task::lifecycle::fail_completed_verify_gate(store, task_id)? {
+            return Ok(());
+        }
+    } else {
+        return Ok(());
+    }
+    eprintln!("[aid] Task {task_id} failed because verification failed");
+    Ok(())
 }
 fn auto_detect_command(path: &Path) -> String {
     if path.join("Cargo.toml").exists() {

@@ -101,7 +101,6 @@ fn verify_failure_with_retry_ends_with_child_exit_code() {
 }
 
 #[test]
-#[ignore = "task status is terminal before verification settles"]
 fn status_is_not_terminal_while_verify_is_gated() {
     let harness = Harness::new();
     let id = "t-settle-gated-status";
@@ -114,7 +113,6 @@ fn status_is_not_terminal_while_verify_is_gated() {
 }
 
 #[test]
-#[ignore = "accept is allowed before verification settles"]
 fn accept_is_refused_while_verify_is_gated() {
     let harness = Harness::with_git_project();
     let id = "t-settle-gated-accept";

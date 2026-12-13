@@ -246,3 +246,27 @@ fn lifecycle_round_newly_claimed_batch_placeholder_gets_a_pending_budget() {
     assert!(cleanup_stale_pending_tasks(&store).unwrap().is_empty());
     assert_eq!(store.get_task(waiting.id.as_str()).unwrap().unwrap().status, TaskStatus::Pending);
 }
+
+#[test]
+fn verification_outlives_agent_timeout_but_not_worker_death() {
+    let (_home, store) = crate::support::test_env::TestHome::with_dirs().store();
+    let id = "t-verifying";
+    let mut task = make_task(id, TaskStatus::Running);
+    task.created_at = Local::now() - Duration::seconds(15);
+    task.pending_reason = Some(PendingReason::Verifying.as_str().into());
+    task.verify = Some("true".into());
+    task.verify_status = crate::types::VerifyStatus::Pending;
+    store.insert_task(&task).unwrap();
+    save_spec(&BackgroundRunSpec {
+        max_duration_secs: Some(1),
+        ..make_spec(id)
+    }).unwrap();
+
+    assert!(check_zombie_tasks_with(&store, |_| true).unwrap().is_empty());
+    assert!(store.get_task(id).unwrap().unwrap().is_verifying());
+    assert_eq!(check_zombie_tasks_with(&store, |_| false).unwrap(), vec![id]);
+    let failed = store.get_task(id).unwrap().unwrap();
+    assert_eq!(failed.status, TaskStatus::Failed);
+    assert_eq!(failed.pending_reason, None);
+    assert!(store.latest_error(id).unwrap().contains(ZOMBIE_FAILURE_DETAIL));
+}

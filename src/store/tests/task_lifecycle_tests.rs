@@ -217,3 +217,63 @@ fn recent_tasks_for_agent_filters_to_recent_done_tasks() {
         .collect::<Vec<_>>();
     assert_eq!(ids, vec!["t-2001".to_string()]);
 }
+
+fn exit_before_verify(store: &Store, id: &str) {
+    let mut task = make_task(id, AgentKind::Codex, TaskStatus::Running);
+    task.verify = Some("true".into());
+    task.verify_status = VerifyStatus::Pending;
+    store.insert_task(&task).unwrap();
+    let payload = TaskCompletionUpdate {
+        exit_code: Some(0),
+        tokens: Some(42),
+        ..TaskCompletionUpdate::new(id, TaskStatus::Done, 700)
+    };
+    assert!(store.record_agent_completion(payload, None).unwrap());
+    let row = store.get_task(id).unwrap().unwrap();
+    assert!(row.is_verifying());
+    assert_eq!(row.agent_exit_status(), TaskStatus::Done);
+    assert_eq!(row.tokens, Some(42));
+    assert_eq!(row.duration_ms, Some(700));
+    assert!(row.completed_at.is_none());
+    assert!(!store.finish_agent_verification(id, VerifyStatus::Pending).unwrap());
+}
+
+#[test]
+fn verification_cannot_overwrite_an_intervening_terminal_state() {
+    let store = Store::open_memory().unwrap();
+    for winner in [TaskStatus::Stopped, TaskStatus::Failed] {
+        let id = winner.as_str();
+        exit_before_verify(&store, id);
+        store.update_verify_status(id, VerifyStatus::Passed).unwrap();
+        assert!(store.update_task_status(id, winner).unwrap());
+        assert!(!store.finish_agent_verification(id, VerifyStatus::Passed).unwrap());
+        let row = store.get_task(id).unwrap().unwrap();
+        assert_eq!(row.status, winner);
+        assert_eq!(row.pending_reason, None);
+        assert!(row.completed_at.is_some());
+    }
+}
+
+#[test]
+fn verification_publishes_only_the_current_result_once() {
+    let store = Store::open_memory().unwrap();
+    for result in [VerifyStatus::Passed, VerifyStatus::Failed, VerifyStatus::Skipped,
+        VerifyStatus::TimedOut, VerifyStatus::InfrastructureFailure]
+    {
+        let id = result.as_str();
+        exit_before_verify(&store, id);
+        assert!(!store.finish_agent_verification(id, result).unwrap());
+        store.update_verify_status(id, result).unwrap();
+        assert!(store.finish_agent_verification(id, result).unwrap());
+        assert!(!store.finish_agent_verification(id, result).unwrap());
+        let row = store.get_task(id).unwrap().unwrap();
+        let failed = result == VerifyStatus::Failed;
+        assert_eq!(row.status, if failed { TaskStatus::Failed } else { TaskStatus::Done });
+        assert_eq!(row.completed_at.is_some(), failed);
+        assert_eq!(row.exit_code, Some(if failed { 1 } else { 0 }));
+        assert_eq!(row.pending_reason, None);
+        assert_eq!(row.tokens, Some(42));
+        let late = TaskCompletionUpdate::new(id, TaskStatus::Done, 750);
+        assert!(!store.record_agent_completion(late, None).unwrap());
+    }
+}

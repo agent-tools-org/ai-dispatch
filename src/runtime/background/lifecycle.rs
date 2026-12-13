@@ -20,7 +20,7 @@ pub(super) async fn run_post_lifecycle(
     let task_id = TaskId(spec.task_id.clone());
     let pre_verify_status = store
         .get_task(&spec.task_id)?
-        .map(|task| task.status)
+        .map(|task| task.agent_exit_status())
         .unwrap_or(TaskStatus::Done);
     let runtime_hooks = load_background_runtime_hooks(lifecycle_args)?;
     let prompt_bundle = prompt_bundle(store, spec)?;

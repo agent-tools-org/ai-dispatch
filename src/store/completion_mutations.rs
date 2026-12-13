@@ -14,12 +14,6 @@ impl Store {
     pub(crate) fn record_agent_completion(
         &self, payload: TaskCompletionUpdate<'_>, event: Option<&TaskEvent>,
     ) -> Result<bool> {
-        self.write_completion(payload, event, false)
-    }
-
-    fn write_completion(
-        &self, payload: TaskCompletionUpdate<'_>, event: Option<&TaskEvent>, settled: bool,
-    ) -> Result<bool> {
         if !self.guard_completion_transition(payload.id, payload.status)? {
             return Ok(false);
         }
@@ -27,16 +21,20 @@ impl Store {
         let tx = conn.unchecked_transaction()?;
         let now = Local::now().to_rfc3339();
         let rows = tx.execute(
-            // COALESCE, not assignment: a second completion write that learned
-            // nothing must not erase a model the first one observed. The
-            // requested model in `model` is never touched here — a completion
-            // has no business rewriting what was asked for.
-            "UPDATE tasks SET status = ?1, tokens = COALESCE(?2, tokens), duration_ms = ?3,
-             completed_at = CASE WHEN ?1 = 'done' AND ?10 = 0 THEN NULL ELSE ?4 END,
+            // Persist agent telemetry immediately. Keep verified runs active until the
+            // verifier reports a result, without exposing an intermediate success.
+            "UPDATE tasks SET
+             status = CASE WHEN ?1 = 'done' AND verify IS NOT NULL AND read_only = 0
+                           THEN 'running' ELSE ?1 END,
+             pending_reason = CASE WHEN ?1 = 'done' AND verify IS NOT NULL AND read_only = 0
+                                   THEN 'verifying' ELSE pending_reason END,
+             tokens = COALESCE(?2, tokens), duration_ms = ?3,
+             completed_at = CASE WHEN ?1 = 'done' THEN NULL ELSE ?4 END,
              observed_model = COALESCE(?5, observed_model),
              attribution_source = COALESCE(?9, attribution_source),
              cost_usd = COALESCE(?6, cost_usd), exit_code = ?7
-             WHERE id = ?8
+             WHERE id = ?8 AND pending_reason IS NOT 'verifying'
+             AND NOT (status = 'done' AND ?1 = 'done' AND verify IS NOT NULL AND read_only = 0)
              AND (status NOT IN ('done', 'failed', 'stopped', 'skipped', 'merged')
                   OR (status = 'done' AND completed_at IS NULL))",
             params![
@@ -49,7 +47,6 @@ impl Store {
                 payload.exit_code,
                 payload.id,
                 payload.attribution_source.map(|value| value.as_str()),
-                settled,
             ],
         )?;
         if rows == 0 {
@@ -61,5 +58,22 @@ impl Store {
         }
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Only the task still holding this gate can publish the verification result.
+    pub(crate) fn finish_agent_verification(&self, id: &str, result: VerifyStatus) -> Result<bool> {
+        if result == VerifyStatus::Pending {
+            return Ok(false);
+        }
+        let failed = result == VerifyStatus::Failed;
+        let rows = self.db().execute(
+            "UPDATE tasks SET status = CASE WHEN ?3 THEN 'failed' ELSE 'done' END,
+             pending_reason = NULL, completed_at = CASE WHEN ?3 THEN ?4 END,
+             exit_code = CASE WHEN ?3 AND COALESCE(exit_code, 0) = 0 THEN 1 ELSE exit_code END
+             WHERE id = ?1 AND status = 'running' AND pending_reason = 'verifying'
+             AND verify_status = ?2",
+            params![id, result.as_str(), failed, Local::now().to_rfc3339()],
+        )?;
+        Ok(rows == 1)
     }
 }

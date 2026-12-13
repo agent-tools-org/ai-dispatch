@@ -27,6 +27,7 @@ pub(crate) fn maybe_verify(
     // task in the repo including those. That is a legitimate skip, not a verify that failed to run.
     // A dir that was expected and is now missing is handled below and does count as a failure.
     let Some(dir_path) = dir else {
+        let _ = store.update_verify_status(task_id.as_str(), VerifyStatus::Skipped);
         aid_info!("[aid] Verify skipped: task has no working directory");
         return;
     };
@@ -185,7 +186,9 @@ pub(crate) async fn maybe_auto_retry_after_verify_failure(
         return Ok(None);
     }
     let Some(task) = store.get_task(task_id.as_str())? else { return Ok(None) };
-    if task.verify_status != crate::types::VerifyStatus::Failed {
+    if !matches!(task.status, TaskStatus::Done | TaskStatus::Failed)
+        || task.verify_status != VerifyStatus::Failed
+    {
         return Ok(None);
     }
 

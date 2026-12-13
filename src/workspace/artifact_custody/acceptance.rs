@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use std::path::Path;
 
 use crate::store::{AcceptanceDecision, AcceptanceRecord, Store};
+use crate::types::{TaskStatus, VerifyStatus};
 use crate::workspace::git::git_output_trimmed;
 
 pub(crate) fn accept(store: &Store, task_id: &str, principal_id: &str) -> Result<()> {
@@ -104,8 +105,14 @@ fn terminal_task(store: &Store, task_id: &str) -> Result<crate::types::Task> {
     let task = store
         .get_task(task_id)?
         .with_context(|| format!("Task not found: {task_id}"))?;
+    // Older workers published an unsealed success before running the verifier.
+    let pending_verify = task.status == TaskStatus::Done
+        && task.completed_at.is_none()
+        && task.verify_status == VerifyStatus::Pending
+        && task.verify.is_some()
+        && !task.read_only;
     anyhow::ensure!(
-        task.status.is_terminal(),
+        task.status.is_terminal() && !pending_verify,
         "Task {task_id} is not complete; principal acceptance is not allowed"
     );
     Ok(task)
@@ -118,6 +125,23 @@ mod tests {
     use crate::workspace::artifact_custody::delete_accepted_worktree;
     use rusqlite::params;
     use std::fs;
+
+    #[test]
+    fn verification_pending_on_a_legacy_done_row_blocks_acceptance() {
+        use crate::types::{Task, TaskId, TaskStatus, VerifyStatus};
+
+        let store = Store::open_memory().unwrap();
+        let id = "t-legacy-verify";
+        let mut task = Task::test_fixture(TaskId(id.into()), TaskStatus::Done);
+        task.verify = Some("true".into());
+        task.verify_status = VerifyStatus::Pending;
+        store.insert_task(&task).unwrap();
+
+        assert!(accept(&store, id, "principal").is_err());
+        assert!(store.latest_acceptance(id).unwrap().is_none());
+        store.update_verify_status(id, VerifyStatus::Passed).unwrap();
+        accept(&store, id, "principal").unwrap();
+    }
 
     #[test]
     fn accept_and_gc_without_worktree_preserves_repository() {

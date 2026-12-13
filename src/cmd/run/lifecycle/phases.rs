@@ -233,7 +233,7 @@ impl<'a> LifecycleRun<'a> {
             self.args,
             self.effective_dir.map(String::as_str),
             container_name,
-        );
+        )?;
         self.checklist_result = run_checklist_phase(self.store, self.task_id, self.args)?;
         self.quota_error_message = run_task_postprocess_phase(
             self.store,

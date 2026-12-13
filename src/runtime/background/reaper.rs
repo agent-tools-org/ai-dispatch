@@ -84,6 +84,8 @@ where
 {
     let task_id = task.id.as_str();
     if is_worker_alive(worker_pid) {
+        // Verification has its own deadline. Agent idle and wrap-up timers no longer apply.
+        if task.is_verifying() { return Ok(()); }
         if orphan::cleanup_wedged_live_worker(store, task, spec, worker_pid)? {
             cleaned.push(task_id.to_string());
             return Ok(());

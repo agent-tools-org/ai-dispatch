@@ -104,6 +104,8 @@ async fn worker_without_a_dispatched_dir_skips_verify() {
 
     let done = store.get_task(id).unwrap().unwrap();
     assert_eq!(done.status, TaskStatus::Done);
+    assert_eq!(done.verify_status, VerifyStatus::Skipped);
+    assert!(done.completed_at.is_some());
     assert!(!marker.exists(), "verify must not run without a dispatched working directory");
 }
 

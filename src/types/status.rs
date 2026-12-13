@@ -106,6 +106,7 @@ impl fmt::Display for TaskStatus {
 pub enum PendingReason {
     Preparation,
     AgentStarting,
+    Verifying,
     RateLimited,
     WorkerCapacity,
     WaitTimeout,
@@ -116,6 +117,7 @@ super::string_values::string_values!(
     PendingReason, as_str(&self), pub parse_str {
         Preparation => "preparation",
         AgentStarting => "agent_starting",
+        Verifying => "verifying",
         RateLimited => "rate_limited",
         WorkerCapacity => "worker_capacity",
         WaitTimeout => "wait_timeout",

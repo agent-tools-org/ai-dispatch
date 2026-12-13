@@ -37,8 +37,9 @@ impl Store {
                  ELSE duration_ms END,
              exit_code = CASE WHEN ?1 = 'failed' AND ?4 = 'done' AND ?6
                  AND (exit_code IS NULL OR exit_code = 0) THEN 1 ELSE exit_code END,
-             pending_reason = COALESCE(?5, pending_reason)
+             pending_reason = COALESCE(?5, NULLIF(pending_reason, 'verifying'))
              WHERE id = ?2 AND status = ?4
+             AND (pending_reason IS NOT 'verifying' OR ?1 IN ('failed', 'stopped'))
              AND (?1 = 'merged' OR status != 'done' OR completed_at IS NULL)",
             params![status.as_str(), id, Local::now().to_rfc3339(), current.as_str(),
                 reason.map(|value| value.as_str()),

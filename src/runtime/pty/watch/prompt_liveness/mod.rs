@@ -21,9 +21,10 @@ impl MonitorState {
             return Ok(());
         }
         let awaiting_prompt = extract_awaiting_prompt(&self.full_output, prompt);
-        mark_awaiting_input(store, task_id, prompt, &awaiting_prompt, &mut self.awaiting_input)?;
+        // A watcher can resume the agent as soon as the status becomes visible.
+        // Snapshot first so that a write during publication counts as progress.
         self.awaiting_log_sizes = log_sizes(task_id);
-        Ok(())
+        mark_awaiting_input(store, task_id, prompt, &awaiting_prompt, &mut self.awaiting_input)
     }
 
     pub(super) fn handle_timeout(&mut self, store: &Arc<Store>, task_id: &TaskId) -> Result<()> {

@@ -137,7 +137,6 @@ fn accept_is_refused_while_verify_is_gated() {
 }
 
 #[test]
-#[ignore = "batch resolves dependencies before parent verification settles"]
 fn batch_dependent_waits_for_parent_verify() {
     let harness = Harness::new();
     let (parent, dependent) = ("t-settle-batch-parent", "t-settle-batch-dependent");

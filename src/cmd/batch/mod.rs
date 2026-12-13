@@ -102,7 +102,7 @@ pub async fn run(store: Arc<Store>, args: BatchArgs) -> Result<()> {
     )
     .await?;
     let task_ids = dispatch.dispatched_task_ids();
-    let wait_error = wait_for_batch(&store, &args, has_dependencies, &task_ids).await?;
+    let wait_error = wait_for_batch(&store, &args, &task_ids).await?;
     finalize_batch(
         path,
         &dispatch,

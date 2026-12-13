@@ -212,3 +212,73 @@ fn batch_retry_respects_external_lock_then_recovers_one_queued_fallback() {
     assert!(retry().status.success());
     assert_eq!(count(), 2);
 }
+
+#[cfg(unix)]
+fn cascade_batch(home: &TempDir, fallback: &str, dependent: bool, parallel: bool) -> std::process::Output {
+    let dir = home.path().join("agents");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, code) in [("chain-source", 1), ("chain-mid", 1), ("chain-end", 0), ("chain-next", 0)] {
+        std::fs::write(dir.join(format!("{name}.toml")), format!(
+            "[agent]\nid = '{name}'\ndisplay_name = '{name}'\ncommand = '/bin/sh'\n\
+             prompt_mode = 'arg'\ninteractive_input = false\n\
+             fixed_args = ['-c', 'echo {name} >> {}/calls; echo finished; exit {code}']\n",
+            home.path().display(),
+        )).unwrap();
+    }
+    let next = if dependent {
+        "[[task]]\nname = 'next'\nagent = 'chain-next'\nprompt = 'next'\ndepends_on = ['first']\n"
+    } else {
+        ""
+    };
+    let file = write_batch(home, &format!(
+        "[defaults]\ndir = '{}'\nno_skill = true\nverify = 'true'\n\
+         [[task]]\nname = 'first'\nid = 't-chain-source'\nagent = 'chain-source'\n\
+         group = 'wg-chain'\nprompt = 'first'\nfallback = '{fallback}'\n{next}",
+        home.path().display(),
+    ));
+    let mut cmd = aid_cmd_in(home.path());
+    cmd.arg("batch").arg(file).args(["--wait", "--yes"]);
+    if parallel {
+        cmd.arg("--parallel");
+    }
+    cmd.output().unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn chain_round_success_releases_dependents_and_suppresses_ancestor_retries() {
+    let home = TempDir::new().unwrap();
+    let output = cascade_batch(&home, "chain-mid,chain-end", true, false);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("2/2 done, 0 failed, 0 skipped"), "{stderr}");
+    let retry = aid_cmd_in(home.path()).args(["batch", "retry", "wg-chain"]).output().unwrap();
+    assert!(retry.status.success(), "{}", String::from_utf8_lossy(&retry.stderr));
+    assert_eq!(std::fs::read_to_string(home.path().join("calls")).unwrap(),
+        "chain-source\nchain-mid\nchain-end\nchain-next\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn chain_round_parallel_wait_follows_successful_fallback() {
+    let home = TempDir::new().unwrap();
+    let output = cascade_batch(&home, "chain-end", false, true);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("1/1 done, 0 failed, 0 skipped"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn chain_round_sequential_wait_reports_exhausted_chain() {
+    let home = TempDir::new().unwrap();
+    let output = cascade_batch(&home, "chain-mid", true, false);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("0/2 done, 1 failed, 1 skipped"), "{stderr}");
+    assert!(!output.status.success(), "{stderr}");
+    let db = rusqlite::Connection::open(home.path().join("aid.db")).unwrap();
+    let child: String = db.query_row(
+        "SELECT id FROM tasks WHERE parent_task_id='t-chain-source'", [], |row| row.get(0),
+    ).unwrap();
+    assert!(stderr.contains(&format!("Failed: {child} (first)")), "{stderr}");
+}

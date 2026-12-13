@@ -13,13 +13,14 @@ use super::batch_types::BatchTaskOutcome;
 use super::batch_validate::task_label;
 
 pub(crate) fn batch_summary(
-    outcomes: &[BatchTaskOutcome],
-    task_ids: &[String],
+    dispatch: &super::batch_types::BatchDispatchResult,
     tasks: &[batch::BatchTask],
     store: &Store,
     start_time: Instant,
     repo_path: Option<&str>,
 ) -> String {
+    let outcomes = &dispatch.outcomes;
+    let task_ids = &dispatch.task_ids;
     let done = outcomes
         .iter()
         .filter(|outcome| **outcome == BatchTaskOutcome::Done)
@@ -35,6 +36,7 @@ pub(crate) fn batch_summary(
     let total = outcomes.len();
     let total_cost: f64 = task_ids
         .iter()
+        .chain(&dispatch.prior_ids)
         .filter_map(|task_id| store.get_task(task_id).ok().flatten())
         .filter_map(|task| task.cost_usd)
         .sum();
@@ -210,8 +212,7 @@ pub(super) fn finalize_batch(
     aid_info!(
         "{}",
         batch_summary(
-            &dispatch.outcomes,
-            &dispatch.task_ids,
+            dispatch,
             &config.tasks,
             store,
             start_time,

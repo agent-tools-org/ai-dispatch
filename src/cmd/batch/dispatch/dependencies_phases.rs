@@ -26,7 +26,7 @@ impl DependencyRun<'_> {
             if !self.started[i] && *outcome == Some(BatchTaskOutcome::Skipped) {
                 let dep = failed_dependency(i, self.dependencies, &self.outcomes)
                     .ok_or_else(|| anyhow::anyhow!("missing failed dependency for task {i}"))?;
-                record_skipped_task(&self.store, self.tasks, i, dep, &self.waiting_ids[i])?;
+                record_skipped_task(&self.store, self.tasks, i, dep, &self.current_ids[i])?;
                 self.started[i] = true;
                 progressed = true;
             }
@@ -47,7 +47,7 @@ impl DependencyRun<'_> {
         while self.active.len() < limit {
             let Some(index) = self.fallback_queue.pop_front() else { break };
             self.complete(CompletedTask {
-                index, task_id: self.waiting_ids[index].clone(), outcome: BatchTaskOutcome::Failed,
+                index, task_id: self.current_ids[index].clone(), outcome: BatchTaskOutcome::Failed,
             }).await?;
             progressed = true;
         }
@@ -59,7 +59,7 @@ impl DependencyRun<'_> {
             if self.started[index] {
                 continue;
             }
-            let waiter = self.store.get_task(&self.waiting_ids[index])?;
+            let waiter = self.store.get_task(&self.current_ids[index])?;
             if waiter.is_some_and(|t| t.status == TaskStatus::Stopped) {
                 self.started[index] = true;
                 self.outcomes[index] = Some(BatchTaskOutcome::Skipped);
@@ -80,7 +80,7 @@ impl DependencyRun<'_> {
             self.store.clone(),
             self.tasks,
             dispatch_group,
-            &self.waiting_ids,
+            &self.current_ids,
             self.shared_dir_path,
             self.repo_root,
         )
@@ -89,12 +89,9 @@ impl DependencyRun<'_> {
             self.started[dispatch.index] = true;
             self.wait_tracker.clear(dispatch.index);
             match dispatch.task_id {
-                Some(task_id) => {
-                    self.task_ids.push(task_id.clone());
-                    self.active.push((dispatch.index, task_id));
-                }
+                Some(task_id) => self.track_attempt(dispatch.index, task_id),
                 None => {
-                    let id = &self.waiting_ids[dispatch.index];
+                    let id = &self.current_ids[dispatch.index];
                     let stopped = self.store.get_task(id)?.is_some_and(|t| t.status == TaskStatus::Stopped);
                     if stopped {
                         self.outcomes[dispatch.index] = Some(BatchTaskOutcome::Skipped);
@@ -110,15 +107,15 @@ impl DependencyRun<'_> {
     fn expire_waiting(&mut self) -> Result<bool> {
         let expired = self.wait_tracker.fail_expired(
             &self.store,
-            &self.waiting_ids,
+            &self.current_ids,
             &self.started,
             chrono::Local::now(),
             |index| super::super::super::batch_args::timeout_snapshot(
-                &self.store, self.tasks, index, &self.waiting_ids[index], self.repo_root, self.auto_fallback,
+                &self.store, self.tasks, index, &self.current_ids[index], self.repo_root, self.auto_fallback,
             ),
         )?;
         for &task_idx in &expired {
-            let timeout_task_id = &self.waiting_ids[task_idx];
+            let timeout_task_id = &self.current_ids[task_idx];
             aid_progress!("[batch] {} TIMEOUT", timeout_task_id);
             self.started[task_idx] = true;
             if self.auto_fallback || self.tasks[task_idx].fallback.is_some() {
@@ -163,12 +160,19 @@ impl DependencyRun<'_> {
         )
         .await?
         {
-            self.task_ids.push(retry_task_id.clone());
-            self.active.push((completed.index, retry_task_id));
+            self.track_attempt(completed.index, retry_task_id);
             return Ok(());
         }
         self.set_outcome(completed.index, completed.outcome);
         Ok(())
+    }
+
+    fn track_attempt(&mut self, index: usize, id: String) {
+        let current = &mut self.current_ids[index];
+        if *current != id {
+            self.prior_ids.push(std::mem::replace(current, id.clone()));
+        }
+        self.active.push((index, id));
     }
 
     fn set_outcome(&mut self, index: usize, outcome: BatchTaskOutcome) {
@@ -186,22 +190,12 @@ impl DependencyRun<'_> {
         for (i, outcome) in self.outcomes.iter().enumerate() {
             if outcome.is_none() {
                 let _ =
-                    crate::task::lifecycle::mark_skipped(self.store.as_ref(), &self.waiting_ids[i]);
+                    crate::task::lifecycle::mark_skipped(self.store.as_ref(), &self.current_ids[i]);
             }
         }
-        // Only add retry/fallback IDs that aren't already in waiting_ids.
-        // Dispatch reuses waiting_ids via existing_task_id, so task_ids often
-        // contains duplicates — including them caused 2× cost reporting (#97).
-        let waiting_set: std::collections::HashSet<String> =
-            self.waiting_ids.iter().cloned().collect();
-        let mut all_ids = self.waiting_ids;
-        all_ids.extend(
-            self.task_ids
-                .into_iter()
-                .filter(|id| !waiting_set.contains(id)),
-        );
         Ok(BatchDispatchResult {
-            task_ids: all_ids,
+            task_ids: self.current_ids,
+            prior_ids: self.prior_ids,
             outcomes: self
                 .outcomes
                 .into_iter()
@@ -230,12 +224,12 @@ mod tests {
         let deps = [vec![], vec![]];
         let mut run = DependencyRun::new(store.clone(), &tasks, &deps, Some(1), false, None, None).unwrap();
         run.started[0] = true;
-        run.active.push((0, run.waiting_ids[0].clone()));
+        run.active.push((0, run.current_ids[0].clone()));
         run.wait_tracker.observe_ready(&[1], chrono::Local::now() - chrono::Duration::minutes(2));
         run.expire_waiting().unwrap();
         assert_eq!(run.active.len(), 1);
         assert_eq!(run.outcomes[1], None);
-        assert_eq!(store.get_task(&run.waiting_ids[1]).unwrap().unwrap().status, TaskStatus::Failed);
+        assert_eq!(store.get_task(&run.current_ids[1]).unwrap().unwrap().status, TaskStatus::Failed);
         assert_eq!(run.fallback_queue.front(), Some(&1));
     }
 
@@ -278,7 +272,7 @@ mod tests {
         let mut run = DependencyRun::new(store, &tasks, &deps, Some(1), false, None, None).unwrap();
         run.wait_tracker.observe_ready(&[0], chrono::Local::now() - chrono::Duration::minutes(2));
         run.expire_waiting().unwrap();
-        let id = run.waiting_ids[0].clone();
+        let id = run.current_ids[0].clone();
         drop(run);
         let store = Store::open(&db).unwrap();
         let task = store.get_task(&id).unwrap().unwrap();

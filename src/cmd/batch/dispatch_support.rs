@@ -5,7 +5,7 @@ use crate::batch;
 use crate::cmd::run;
 use crate::routing::rate_limit;
 use crate::store::Store;
-use crate::types::AgentKind;
+use crate::types::{AgentKind, TaskStatus};
 use anyhow::{Context, Result};
 use std::sync::Arc;
 
@@ -66,11 +66,10 @@ pub(super) async fn maybe_dispatch_auto_fallback(
     shared_dir_path: Option<&str>,
     repo_root: Option<&str>,
 ) -> Result<Option<String>> {
-    if !should_auto_fallback(
-        auto_fallback || tasks[task_idx].fallback.is_some(),
-        retried[task_idx],
-        outcome,
-    ) {
+    let spec = &tasks[task_idx];
+    if !should_auto_fallback(auto_fallback || spec.fallback.is_some(), retried[task_idx], outcome)
+        && !can_continue_cascade(&store, spec, task_id, outcome, retried[task_idx])?
+    {
         return Ok(None);
     }
     let Some((original_agent, mut run_args)) =
@@ -78,7 +77,6 @@ pub(super) async fn maybe_dispatch_auto_fallback(
     else {
         return Ok(None);
     };
-    let spec = &tasks[task_idx];
     run_args.env = super::batch_args::merged_env(spec.env.as_ref(), shared_dir_path);
     run_args.env_forward = spec.env_forward.clone();
     let fallback_agent = run_args.agent_name.clone();
@@ -112,6 +110,11 @@ pub(super) fn poll_completed_tasks(
         if let Some(task) = store.get_task(task_id)?
             && task.status.is_terminal()
         {
+            // Done is provisional until the worker finishes verification and delivery.
+            // load_task_outcome reads the row again after the worker removes its spec.
+            if task.status == TaskStatus::Done && crate::cmd::wait::worker_is_settling(task_id)? {
+                continue;
+            }
             completed.push(i);
         }
     }
@@ -252,7 +255,7 @@ fn available_fallback_after(
 
 #[path = "dispatch_support/cascade.rs"]
 mod cascade;
-use cascade::{prepare_dispatch_task, resolve_cascade_agents};
+use cascade::{can_continue_cascade, prepare_dispatch_task, resolve_cascade_agents};
 
 fn record_dispatch_result(
     tasks: &[batch::BatchTask],

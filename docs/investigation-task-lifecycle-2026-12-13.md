@@ -83,3 +83,26 @@ The cross-process case is in `tests/common/e2e_batch.rs`. It holds a shared lock
 the CLI, then releases it and verifies that a successful fallback is not repeated.
 At `765a8970`, the full workspace run passed 4,192 tests with 22 ignored and no failures,
 including that cross-process case. These checks use local agent fixtures.
+
+## Follow-up on verification and multi-step cascades
+
+The prior fallback and retry reports suggested checking the full attempt chain. Four CLI
+checks failed against `c1eb6a1f` using shell agents.
+
+| Scenario | Observed result |
+| --- | --- |
+| Parallel wait, first fallback succeeded | The summary reported success but the CLI failed on the parent ID |
+| Sequential wait, every attempt failed | The CLI exited successfully and named the original attempt |
+| Two configured peers, only the second worked | The batch skipped the dependent after the first peer failed |
+| Parent verifier held open | The dependent was skipped before the verifier returned |
+
+The scheduler now tracks one current attempt for each input. Earlier attempts contribute to
+cost only. A batch may follow a second explicit fallback when the failed attempt owns a saved
+list with entries left. Every transition consumes an entry. Automatic selection still has one
+attempt. The worker and batch coordinator use the same attempt ID to decide which one owns the
+next transition.
+
+A worker can record `done` before verification and delivery finish. The batch poller checks the
+worker's settlement state and rereads the outcome before resolving dependencies. The `--wait`
+flag follows the final attempts in sequential, parallel and dependency-based batches. The raw
+status field can still show provisional completion to consumers outside the batch scheduler.

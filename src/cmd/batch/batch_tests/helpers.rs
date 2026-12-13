@@ -232,11 +232,11 @@ fn failed_batch_reports_and_archives_before_returning_error() {
     seed_task(&store, "t-failed", TaskStatus::Failed, None);
     let dispatch = BatchDispatchResult {
         task_ids: vec!["t-failed".to_string()],
+        prior_ids: Vec::new(),
         outcomes: vec![BatchTaskOutcome::Failed],
     };
     let summary = batch_summary(
-        &dispatch.outcomes,
-        &dispatch.task_ids,
+        &dispatch,
         &config.tasks,
         &store,
         Instant::now(),

@@ -21,7 +21,7 @@ async fn lifecycle_round_failed_dependency_settles_its_original_waiter_once() {
     let mut run = DependencyRun::new(store.clone(), &tasks, &deps, Some(1), false, None, None).unwrap();
     run.started[0] = true;
     run.outcomes[0] = Some(BatchTaskOutcome::Failed);
-    store.update_task_status(&run.waiting_ids[0], TaskStatus::Failed).unwrap();
+    store.update_task_status(&run.current_ids[0], TaskStatus::Failed).unwrap();
     run.schedule().await.unwrap();
     let result = run.finish().unwrap();
     assert_eq!(result.outcomes[1], BatchTaskOutcome::Skipped);
@@ -46,7 +46,7 @@ async fn lifecycle_round_stopped_waiter_stays_skipped() {
     let tasks = [task("stopped")];
     let deps = [vec![]];
     let mut run = DependencyRun::new(store.clone(), &tasks, &deps, Some(1), false, None, None).unwrap();
-    store.update_task_status(&run.waiting_ids[0], TaskStatus::Stopped).unwrap();
+    store.update_task_status(&run.current_ids[0], TaskStatus::Stopped).unwrap();
     run.schedule().await.unwrap();
     let result = run.finish().unwrap();
     assert_eq!(result.outcomes, vec![BatchTaskOutcome::Skipped]);
@@ -61,7 +61,7 @@ fn lifecycle_round_reused_batch_id_cannot_claim_another_waiter() {
     let deps = [vec![]];
     let first = DependencyRun::new(store.clone(), &tasks, &deps, Some(1), false, None, None).unwrap();
     let second = DependencyRun::new(store.clone(), &tasks, &deps, Some(1), false, None, None).unwrap();
-    assert_ne!(first.waiting_ids, second.waiting_ids);
+    assert_ne!(first.current_ids, second.current_ids);
     assert_eq!(store.list_tasks_by_group("wg-lifecycle").unwrap().len(), 2);
 }
 

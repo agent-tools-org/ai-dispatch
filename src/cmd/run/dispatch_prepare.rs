@@ -158,6 +158,9 @@ where
     } else {
         insert_task_claiming_id(store, &mut task, &mut task_id, &mut log_path, explicit_id, args.origin)?;
     }
+    if args.origin == DispatchOrigin::BatchFallback {
+        args.coordinated_fallback = (!args.cascade.is_empty()).then(|| task_id.clone());
+    }
     preparation::finish_claim(store, args, context, &task_id)?;
     Ok(ClaimedDispatch { task_id, task, workgroup, explicit_repo_path })
 }

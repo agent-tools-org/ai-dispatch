@@ -63,3 +63,20 @@ pub(super) fn prepare_dispatch_task(
     );
     Ok((progress_ref, run_args))
 }
+
+// Automatic selection is one-shot. Only an explicit, shrinking list can advance again.
+pub(super) fn can_continue_cascade(
+    store: &Store,
+    spec: &batch::BatchTask,
+    task_id: &str,
+    outcome: BatchTaskOutcome,
+    retried: bool,
+) -> Result<bool> {
+    if !retried || outcome != BatchTaskOutcome::Failed || spec.fallback.is_none() {
+        return Ok(false);
+    }
+    Ok(run::RunArgs::saved_for_task(store, task_id)?.is_some_and(|args| {
+        !args.cascade.is_empty()
+            && args.coordinated_fallback.as_ref().is_some_and(|id| id.as_str() == task_id)
+    }))
+}

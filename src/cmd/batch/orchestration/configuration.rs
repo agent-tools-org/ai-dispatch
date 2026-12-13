@@ -159,10 +159,9 @@ fn assign_explicit_batch_group(
 pub(super) async fn wait_for_batch(
     store: &Arc<Store>,
     args: &BatchArgs,
-    has_dependencies: bool,
     task_ids: &[String],
 ) -> Result<Option<anyhow::Error>> {
-    let wait_error = if args.wait && args.parallel && !has_dependencies && !task_ids.is_empty() {
+    let wait_error = if args.wait && !task_ids.is_empty() {
         Some(batch_wait_error(
             crate::cmd::wait::wait_for_task_ids(store, task_ids, None, false, None).await?,
         ))

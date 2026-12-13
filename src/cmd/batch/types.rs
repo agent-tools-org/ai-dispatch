@@ -20,7 +20,10 @@ pub(crate) struct CompletedTask {
 }
 
 pub(crate) struct BatchDispatchResult {
+    /// One final attempt per input task, in the same order as outcomes.
     pub(crate) task_ids: Vec<String>,
+    /// Superseded attempts still contribute to cost, never to the wait result.
+    pub(crate) prior_ids: Vec<String>,
     pub(crate) outcomes: Vec<BatchTaskOutcome>,
 }
 

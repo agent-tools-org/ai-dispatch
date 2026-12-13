@@ -9,7 +9,7 @@ use crate::types::{AgentKind, TaskStatus};
 use std::time::{Duration, Instant};
 
 use super::super::batch_helpers::batch_summary;
-use super::super::batch_types::BatchTaskOutcome;
+use super::super::batch_types::{BatchDispatchResult, BatchTaskOutcome};
 
 #[test]
 fn reconcile_and_poll_completed_tasks_marks_zombies_failed() {
@@ -48,12 +48,11 @@ fn batch_summary_formats_cost_and_time() {
     seed_task(&store, "t-3", TaskStatus::Skipped, None);
 
     let summary = batch_summary(
-        &[
-            BatchTaskOutcome::Done,
-            BatchTaskOutcome::Failed,
-            BatchTaskOutcome::Skipped,
-        ],
-        &task_ids,
+        &BatchDispatchResult {
+            task_ids,
+            prior_ids: Vec::new(),
+            outcomes: vec![BatchTaskOutcome::Done, BatchTaskOutcome::Failed, BatchTaskOutcome::Skipped],
+        },
         &[
             make_task("first-task", false, None),
             make_task("second-task", false, None),
@@ -78,8 +77,11 @@ fn batch_summary_skips_zero_cost_and_uses_seconds_under_minute() {
     seed_task(&store, "t-2", TaskStatus::Done, Some(0.0));
 
     let summary = batch_summary(
-        &[BatchTaskOutcome::Done, BatchTaskOutcome::Done],
-        &task_ids,
+        &BatchDispatchResult {
+            task_ids,
+            prior_ids: Vec::new(),
+            outcomes: vec![BatchTaskOutcome::Done, BatchTaskOutcome::Done],
+        },
         &[
             make_task("first-task", false, None),
             make_task("second-task", false, None),
@@ -90,4 +92,22 @@ fn batch_summary_skips_zero_cost_and_uses_seconds_under_minute() {
     );
 
     assert_eq!(summary, "[batch] 2/2 done, 0 failed, 0 skipped. Time: 42s");
+}
+
+#[test]
+fn chain_round_final_attempt_drives_wait_and_prior_attempts_count_once() {
+    let store = Store::open_memory().unwrap();
+    seed_task(&store, "t-first", TaskStatus::Failed, Some(0.25));
+    seed_task(&store, "t-middle", TaskStatus::Failed, Some(0.50));
+    seed_task(&store, "t-final", TaskStatus::Done, Some(1.25));
+    let dispatch = BatchDispatchResult {
+        task_ids: vec!["t-final".into()],
+        prior_ids: vec!["t-first".into(), "t-middle".into()],
+        outcomes: vec![BatchTaskOutcome::Done],
+    };
+    assert_eq!(dispatch.dispatched_task_ids(), ["t-final"]);
+    let summary = batch_summary(
+        &dispatch, &[make_task("check", false, None)], &store, Instant::now(), None,
+    );
+    assert!(summary.contains("1/1 done, 0 failed, 0 skipped. Cost: $2.00."), "{summary}");
 }

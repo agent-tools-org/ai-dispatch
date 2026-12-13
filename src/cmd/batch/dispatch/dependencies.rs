@@ -14,6 +14,7 @@ pub(super) async fn dispatch_with_dependencies(
     if tasks.is_empty() {
         return Ok(BatchDispatchResult {
             task_ids: Vec::new(),
+            prior_ids: Vec::new(),
             outcomes: Vec::new(),
         });
     }
@@ -40,7 +41,7 @@ struct DependencyRun<'a> {
     shared_dir_path: Option<&'a str>,
     repo_root: Option<&'a str>,
     _group_leases: Vec<std::fs::File>,
-    waiting_ids: Vec<String>,
+    current_ids: Vec<String>,
     success_targets: Vec<Option<usize>>,
     failure_targets: Vec<Option<usize>>,
     started: Vec<bool>,
@@ -49,7 +50,7 @@ struct DependencyRun<'a> {
     triggered: Vec<bool>,
     active: Vec<(usize, String)>,
     fallback_queue: std::collections::VecDeque<usize>,
-    task_ids: Vec<String>,
+    prior_ids: Vec<String>,
     wait_tracker: ReadyWaitTracker,
 }
 
@@ -69,13 +70,12 @@ impl<'a> DependencyRun<'a> {
         let failure_targets =
             resolve_hook_targets(tasks, &name_map, |task| task.on_fail.as_deref())?;
         let leases = super::super::group_lock::coordinate(&store, tasks)?;
-        let waiting_ids = Self::precreate(&store, tasks)?;
+        let current_ids = Self::precreate(&store, tasks)?;
         let started = vec![false; tasks.len()];
         let outcomes: Vec<Option<BatchTaskOutcome>> = vec![None; tasks.len()];
         let retried = vec![false; tasks.len()];
         let triggered: Vec<bool> = tasks.iter().map(|task| !task.conditional).collect();
         let active: Vec<(usize, String)> = Vec::new();
-        let task_ids: Vec<String> = Vec::new();
         let wait_tracker = ReadyWaitTracker::new(tasks);
         Ok(Self {
             store,
@@ -86,7 +86,7 @@ impl<'a> DependencyRun<'a> {
             shared_dir_path,
             repo_root,
             _group_leases: leases,
-            waiting_ids,
+            current_ids,
             success_targets,
             failure_targets,
             started,
@@ -95,7 +95,7 @@ impl<'a> DependencyRun<'a> {
             triggered,
             active,
             fallback_queue: Default::default(),
-            task_ids,
+            prior_ids: Vec::new(),
             wait_tracker,
         })
     }

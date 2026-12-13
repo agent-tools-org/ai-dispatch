@@ -1,5 +1,6 @@
 KB consulted: Prior incidents showed that a running row can outlive its agent. This investigation
 checked both recovery of dead workers and preservation of newly started workers after long waits.
+Prior reports of fallback worktree conflicts also prompted a check for duplicate dispatch.
 
 # Batch scheduling and worker recovery
 
@@ -29,7 +30,7 @@ that line included in the initial measurement. The monitor now samples sizes fir
 requires a return to running, exactly one recovery event, and a successful finish. It exercises
 the race without forcing that precise interleaving.
 
-## Behavior and limits
+## Initial behavior and limits at `942ece47`
 
 - The batch scheduler reserves each ID with an insert. A collision on an explicit ID tries a numeric
   suffix. Once reserved, dispatch can only claim a waiting row. A stop wins over a later claim.
@@ -51,3 +52,34 @@ by the skip diagnostic is visible on the board.
 At `942ece47`, the PTY recovery case passed three targeted runs. The subsequent
 `cargo test --workspace --no-fail-fast` run passed 4,188 tests with 22 ignored and no failures,
 excluding the targeted reruns and a nested filtered test invocation.
+
+## Follow-up on retry ownership and interrupted fallback
+
+Six checks failed on the implementation at `d06888fb`. A retry passed selection with either a
+live coordinator or a competing retry. Reopening the database after a wait timeout selected the
+original agent instead of the first configured fallback. Three shell-backed cases also showed
+two launches for a single failed attempt, one from the worker and one from the batch coordinator.
+The first fallback did not supersede the original row for a subsequent batch retry.
+
+- Coordinators take shared locks on their workgroups before reserving IDs. A competing
+  `aid batch retry <group>` needs an exclusive lock from selection through dispatch.
+  Contention returns a busy error. Process exit releases the lock even if the file remains.
+- An explicit batch cascade names the attempt whose first fallback belongs to the coordinator.
+  The worker leaves that step to the coordinator. The resulting child has a distinct
+  `batch_fallback` origin so later retries skip the original attempt. This origin does not
+  authorize restarting a stopped parent. Unrelated children do not count as replacements.
+- Before recording a wait timeout, the scheduler saves the launch arguments without inline
+  environment values. Reopening the database preserves the fallback order, target directory
+  and forwarded variable names. Live scheduling and recovery use the same route selection.
+
+After an interrupted coordinator exits, use `aid batch retry <group>` to resume eligible attempts.
+An explicit `--agent` takes precedence. If no authorized fallback is available, the retry reports
+the problem. The command does not recreate the entire dependency graph, restore queue order or
+restart a coordinator automatically. Rows written by earlier versions lack the recovery metadata.
+The lock coordinates processes using the same database directory and the new locking protocol.
+
+The focused suite at `b53cee6a` passed 117 checks, including all six failures above.
+The cross-process case is in `tests/common/e2e_batch.rs`. It holds a shared lock while invoking
+the CLI, then releases it and verifies that a successful fallback is not repeated.
+At `765a8970`, the full workspace run passed 4,192 tests with 22 ignored and no failures,
+including that cross-process case. These checks use local agent fixtures.

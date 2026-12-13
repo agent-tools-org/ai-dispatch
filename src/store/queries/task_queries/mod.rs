@@ -230,14 +230,15 @@ impl Store {
         rows.map(|row| row?).collect()
     }
 
-    /// Ordinary subtasks also have parents. Only explicit retries supersede an attempt.
+    /// Ordinary subtasks also have parents. Only recorded replacement attempts supersede them.
     pub(crate) fn retried_group_parents(&self, group_id: &str) -> Result<std::collections::HashSet<String>> {
         let conn = self.db();
         let mut stmt = conn.prepare(
             "SELECT DISTINCT parent_task_id FROM tasks
              WHERE workgroup_id = ?1 AND parent_task_id IS NOT NULL
              AND CASE WHEN json_valid(dispatch_args)
-                 THEN json_extract(dispatch_args, '$.origin') = 'explicit_retry' ELSE 0 END",
+                 THEN json_extract(dispatch_args, '$.origin') IN ('explicit_retry', 'batch_fallback')
+                 ELSE 0 END",
         )?;
         let rows = stmt.query_map([group_id], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

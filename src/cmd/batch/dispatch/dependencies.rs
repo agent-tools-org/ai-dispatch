@@ -39,6 +39,7 @@ struct DependencyRun<'a> {
     auto_fallback: bool,
     shared_dir_path: Option<&'a str>,
     repo_root: Option<&'a str>,
+    _group_leases: Vec<std::fs::File>,
     waiting_ids: Vec<String>,
     success_targets: Vec<Option<usize>>,
     failure_targets: Vec<Option<usize>>,
@@ -67,6 +68,7 @@ impl<'a> DependencyRun<'a> {
             resolve_hook_targets(tasks, &name_map, |task| task.on_success.as_deref())?;
         let failure_targets =
             resolve_hook_targets(tasks, &name_map, |task| task.on_fail.as_deref())?;
+        let leases = super::super::group_lock::coordinate(&store, tasks)?;
         let waiting_ids = Self::precreate(&store, tasks)?;
         let started = vec![false; tasks.len()];
         let outcomes: Vec<Option<BatchTaskOutcome>> = vec![None; tasks.len()];
@@ -83,6 +85,7 @@ impl<'a> DependencyRun<'a> {
             auto_fallback,
             shared_dir_path,
             repo_root,
+            _group_leases: leases,
             waiting_ids,
             success_targets,
             failure_targets,

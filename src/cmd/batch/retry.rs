@@ -40,7 +40,7 @@ pub async fn retry_failed(
     agent_override: Option<&str>,
     include_waiting: bool,
 ) -> Result<()> {
-    crate::support::sanitize::validate_workgroup_id(group_id)?;
+    let _lease = super::group_lock::retry(&store, group_id)?;
     let tasks = store.list_tasks_by_group(group_id)?;
     let superseded = store.retried_group_parents(group_id)?;
     let total = tasks.len();
@@ -71,7 +71,12 @@ pub(super) fn should_retry_task(status: TaskStatus, include_waiting: bool) -> bo
         || (include_waiting && status == TaskStatus::Waiting)
 }
 
-pub(crate) fn retry_task_to_run_args(store: &Store, task: &Task, group_id: &str, agent_override: Option<&str>) -> Result<RunArgs> {
+pub(crate) fn retry_task_to_run_args(
+    store: &Store,
+    task: &Task,
+    group_id: &str,
+    agent_override: Option<&str>,
+) -> Result<RunArgs> {
     if store.is_caller_owned(task.id.as_str())? {
         return Err(crate::execution::refuse("policy_unsupported", Some("caller-owned retry"), 3));
     }
@@ -79,6 +84,14 @@ pub(crate) fn retry_task_to_run_args(store: &Store, task: &Task, group_id: &str,
     run_args.prompt = task.prompt.clone();
     if let Some(name) = agent_override {
         switch_agent(&mut run_args, name.to_string());
+    } else if task.pending_reason.as_deref() == Some(crate::types::PendingReason::WaitTimeout.as_str())
+        && run_args.coordinated_fallback.as_ref() == Some(&task.id)
+    {
+        let candidate = super::batch_dispatch_support::auto_fallback_args(store, task.id.as_str(), &[], 0)?;
+        let Some((_, recovered)) = candidate else {
+            anyhow::bail!("No available fallback for {}. Retry later or specify --agent.", task.id);
+        };
+        run_args = recovered;
     } else {
         let (kind, custom) = crate::routing::rate_limit::resolve_agent(&run_args.agent_name);
         if crate::routing::rate_limit::is_rate_limited(&kind, custom)

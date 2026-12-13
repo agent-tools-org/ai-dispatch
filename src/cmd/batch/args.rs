@@ -90,6 +90,29 @@ pub(crate) fn task_to_run_args(
     }
 }
 
+/// Persist the same route and output choices as a normal launch. Environment
+/// values are deliberately stripped by dispatch_args_json.
+pub(super) fn timeout_snapshot(
+    store: &Arc<Store>,
+    tasks: &[batch::BatchTask],
+    index: usize,
+    task_id: &str,
+    repo_root: Option<&str>,
+    auto_fallback: bool,
+) -> anyhow::Result<String> {
+    let siblings: Vec<_> = tasks.iter().enumerate()
+        .filter_map(|(i, task)| (i != index).then_some(task))
+        .collect();
+    let mut args = task_to_run_args(&tasks[index], &siblings, true, store, None);
+    args.repo_root = repo_root.map(str::to_owned);
+    if auto_fallback || !args.cascade.is_empty() {
+        args.coordinated_fallback = Some(crate::types::TaskId(task_id.into()));
+    }
+    let dir = std::path::Path::new(args.dir.as_deref().unwrap_or("."));
+    args.dir = Some(std::path::absolute(dir)?.to_string_lossy().into_owned());
+    args.dispatch_args_json()
+}
+
 /// Auto-scope result_file when sibling tasks share the same filename.
 /// Appends `-{task_name}` before the extension to prevent parallel overwrites.
 fn auto_scope_result_file(

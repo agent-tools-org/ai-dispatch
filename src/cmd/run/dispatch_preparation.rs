@@ -24,7 +24,7 @@ pub(super) fn finish_claim(
     task_id: &TaskId,
 ) -> Result<()> {
     let result = (|| -> Result<()> {
-        if args.origin == DispatchOrigin::ExplicitRetry {
+        if args.origin != DispatchOrigin::Automatic {
             store.update_task_dispatch_args(task_id.as_str(), &args.dispatch_args_json()?)?;
         }
         maybe_insert_held_route_event(store, task_id, &context.agent_setup, args.dry_run);

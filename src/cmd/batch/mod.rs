@@ -14,6 +14,8 @@ mod batch_args;
 mod batch_dispatch;
 #[path = "dispatch_support.rs"]
 mod batch_dispatch_support;
+#[path = "orchestration/group_lock.rs"]
+mod group_lock;
 #[path = "helpers.rs"]
 mod batch_helpers;
 #[path = "init.rs"]

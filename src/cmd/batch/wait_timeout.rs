@@ -44,7 +44,8 @@ impl ReadyWaitTracker {
         waiting_ids: &[String],
         started: &[bool],
         now: DateTime<Local>,
-    ) -> Result<Vec<String>> {
+        snapshot: impl Fn(usize) -> Result<String>,
+    ) -> Result<Vec<usize>> {
         let mut expired = Vec::new();
         for task_idx in 0..self.ready_since.len() {
             if started[task_idx] || !self.is_expired(task_idx, now) {
@@ -60,8 +61,9 @@ impl ReadyWaitTracker {
                 continue;
             }
             let detail = self.timeout_detail(task_idx, now);
+            store.save_waiting_args(task_id, &snapshot(task_idx)?)?;
             if crate::task::lifecycle::fail_waiting_with_reason(store.as_ref(), task_id, &detail)? {
-                expired.push(task_id.clone());
+                expired.push(task_idx);
             }
             self.clear(task_idx);
         }

@@ -88,6 +88,9 @@ pub struct RunArgs {
     /// A scheduler reservation can only transition from WAIT, never allocate a replacement.
     #[serde(skip)]
     pub(crate) batch_waiter: bool,
+    /// Only this attempt delegates its next fallback to the batch coordinator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) coordinated_fallback: Option<TaskId>,
     pub timeout: Option<u64>,
     pub idle_timeout_secs: Option<u64>,
     pub timeout_policy: crate::config::timeout_policy::TimeoutPolicy,
@@ -221,6 +224,7 @@ impl Default for RunArgs {
             judge_retry: false,
             existing_task_id: None,
             batch_waiter: false,
+            coordinated_fallback: None,
             timeout: None,
             idle_timeout_secs: None,
             timeout_policy: crate::config::timeout_policy::TimeoutPolicy::default(),

@@ -111,7 +111,13 @@ async fn batch_scope(default: &str, authorized: bool, parallel: bool) {
                 && t.agent == AgentKind::Cursor),
         "B must retain its fallback"
     );
+    let launches = tasks.iter().filter(|task| task.parent_task_id.as_deref() == Some("t-scope-b")
+        && task.agent == AgentKind::Cursor).count();
+    assert_eq!(launches, 1, "worker and coordinator must not both launch a fallback");
     assert_peer_launches(home.path(), &tasks);
+    let group = a.workgroup_id.as_deref().expect("batch group");
+    let replaced = store.retried_group_parents(group).expect("retry lineage");
+    assert!(replaced.contains("t-scope-b"), "a fallback must supersede its original attempt");
 }
 
 fn assert_peer_launches(home: &Path, tasks: &[Task]) {

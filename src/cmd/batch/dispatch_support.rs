@@ -85,6 +85,7 @@ pub(super) async fn maybe_dispatch_auto_fallback(
     run_args.repo_root = repo_root.map(str::to_string);
     run_args.suppress_nested_repo_warning = true;
     run_args.parent_task_id = Some(task_id.to_string());
+    run_args.origin = crate::types::DispatchOrigin::BatchFallback;
     retried[task_idx] = true;
     aid_progress!(
         "[batch] {} fallback {} → {}",

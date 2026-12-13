@@ -268,6 +268,7 @@ pub(in crate::cmd::run) async fn retry_or_cascade(
         return Box::pin(run(store.clone(), retry_args)).await.map(Some);
     } else if let Some(task) = store.get_task(task_id.as_str())?
         && task.status == TaskStatus::Failed
+        && args.coordinated_fallback.as_ref() != Some(task_id)
         && let Some((next_agent, remaining_cascade)) = take_next_cascade_agent(args)
     {
         aid_info!(

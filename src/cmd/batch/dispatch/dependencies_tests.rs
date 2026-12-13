@@ -64,3 +64,33 @@ fn lifecycle_round_reused_batch_id_cannot_claim_another_waiter() {
     assert_ne!(first.waiting_ids, second.waiting_ids);
     assert_eq!(store.list_tasks_by_group("wg-lifecycle").unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn recovery_round_live_coordinator_excludes_same_group_retry_only() {
+    let home = crate::support::test_env::TestHome::with_dirs();
+    let store = Arc::new(Store::open(&home.path().join("aid.db")).unwrap());
+    let tasks = [task("reserved")];
+    let deps = [vec![]];
+    let run = DependencyRun::new(store.clone(), &tasks, &deps, Some(1), false, None, None).unwrap();
+    let retry = crate::cmd::batch::retry_failed;
+    retry(store.clone(), "wg-other", None, false).await.unwrap();
+    let result = retry(store.clone(), "wg-lifecycle", None, false).await;
+    assert!(result.is_err(), "active coordinator must exclude a competing retry");
+    drop(run);
+    retry(store, "wg-lifecycle", None, false).await.unwrap();
+}
+
+#[tokio::test]
+async fn recovery_round_busy_retry_cannot_start_a_second_child() {
+    let home = crate::support::test_env::TestHome::with_dirs();
+    let store = Arc::new(Store::open(&home.path().join("aid.db")).unwrap());
+    let dir = home.path().join("batch-locks");
+    std::fs::create_dir_all(&dir).unwrap();
+    let lease = std::fs::File::create(dir.join("wg-lifecycle.lock")).unwrap();
+    lease.try_lock().unwrap();
+    let retry = crate::cmd::batch::retry_failed;
+    let result = retry(store.clone(), "wg-lifecycle", None, false).await;
+    assert!(result.is_err(), "a second retry passed selection while a retry was in progress");
+    drop(lease);
+    retry(store, "wg-lifecycle", None, false).await.unwrap();
+}

@@ -113,15 +113,12 @@ impl DependencyRun<'_> {
             &self.waiting_ids,
             &self.started,
             chrono::Local::now(),
+            |index| super::super::super::batch_args::timeout_snapshot(
+                &self.store, self.tasks, index, &self.waiting_ids[index], self.repo_root, self.auto_fallback,
+            ),
         )?;
-        for timeout_task_id in &expired {
-            let Some(task_idx) = self
-                .waiting_ids
-                .iter()
-                .position(|id| id == timeout_task_id)
-            else {
-                continue;
-            };
+        for &task_idx in &expired {
+            let timeout_task_id = &self.waiting_ids[task_idx];
             aid_progress!("[batch] {} TIMEOUT", timeout_task_id);
             self.started[task_idx] = true;
             if self.auto_fallback || self.tasks[task_idx].fallback.is_some() {
@@ -259,5 +256,38 @@ mod tests {
         assert!(run.fallback_queue.is_empty());
         assert_eq!(run.outcomes, [Some(BatchTaskOutcome::Failed)]);
         assert_eq!(store.list_tasks(crate::types::TaskFilter::All).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn recovery_round_interrupted_waiter_restores_fallback_after_reopening_database() {
+        let home = crate::support::test_env::TestHome::with_dirs();
+        let db = home.path().join("aid.db");
+        let tasks = [batch::BatchTask {
+            agent: "codex".into(),
+            prompt: "Inspect the checkout".into(),
+            group: Some("wg-recover".into()),
+            dir: Some(home.path().display().to_string()),
+            fallback: Some("grok,claude".into()),
+            max_wait_mins: Some(1),
+            env: Some([("FIXTURE_ENV".into(), "inline-value".into())].into()),
+            env_forward: Some(vec!["PATH".into()]),
+            ..Default::default()
+        }];
+        let deps = [vec![]];
+        let store = Arc::new(Store::open(&db).unwrap());
+        let mut run = DependencyRun::new(store, &tasks, &deps, Some(1), false, None, None).unwrap();
+        run.wait_tracker.observe_ready(&[0], chrono::Local::now() - chrono::Duration::minutes(2));
+        run.expire_waiting().unwrap();
+        let id = run.waiting_ids[0].clone();
+        drop(run);
+        let store = Store::open(&db).unwrap();
+        let task = store.get_task(&id).unwrap().unwrap();
+        let retry = crate::cmd::batch::batch_retry::retry_task_to_run_args;
+        let args = retry(&store, &task, "wg-recover", None).unwrap();
+        assert_eq!(args.agent_name, "grok");
+        assert_eq!(args.cascade, ["claude"]);
+        assert_eq!(args.env_forward, tasks[0].env_forward);
+        assert!(!store.get_task_dispatch_args(&id).unwrap().unwrap().contains("inline-value"));
+        assert_eq!(retry(&store, &task, "wg-recover", Some("agy")).unwrap().agent_name, "agy");
     }
 }

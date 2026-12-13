@@ -43,7 +43,8 @@ impl Store {
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34,
              ?35, ?36, ?37, ?38, ?39, ?40,
-             CASE WHEN ?41 THEN json_object('origin', 'explicit_retry') ELSE NULL END, ?42,
+             CASE WHEN ?41 THEN json_object('origin', 'explicit_retry')
+                  WHEN ?43 THEN json_object('origin', 'batch_fallback') ELSE NULL END, ?42,
              json_object('state','pending','outcome',NULL,
              'pid',NULL,'settled_at',NULL,'detail',NULL), json_object('state','not_started')
              WHERE ?41 OR NOT EXISTS (SELECT 1 FROM tasks WHERE id = ?6 AND status = 'stopped')",
@@ -221,5 +222,6 @@ fn insert_task_row(
         task.effective_dir,
         origin == DispatchOrigin::ExplicitRetry,
         policy,
+        origin == DispatchOrigin::BatchFallback,
     ])
 }

@@ -41,6 +41,9 @@ pub(super) fn prepare_dispatch_task(
     run_args.suppress_nested_repo_warning = true;
     run_args.existing_task_id = Some(crate::types::TaskId(waiting_ids[task_idx].clone()));
     run_args.batch_waiter = true;
+    if !run_args.cascade.is_empty() {
+        run_args.coordinated_fallback = run_args.existing_task_id.clone();
+    }
     if let Some((fallback_agent, remaining_cascade)) =
         pre_dispatch_fallback_choice(&run_args.agent_name, tasks[task_idx].fallback.as_deref())?
     {

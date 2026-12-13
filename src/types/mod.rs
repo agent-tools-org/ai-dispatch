@@ -53,6 +53,7 @@ pub(crate) enum DispatchOrigin {
     #[default]
     Automatic,
     ExplicitRetry,
+    BatchFallback,
 }
 
 /// Short hex ID prefixed with "t-", e.g. "t-a3f1b2c4"

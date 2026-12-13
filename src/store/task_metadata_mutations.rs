@@ -16,6 +16,15 @@ impl Store {
         Ok(())
     }
 
+    /// Persist recovery inputs before exposing the timeout, without rewriting a claimed row.
+    pub(crate) fn save_waiting_args(&self, id: &str, args: &str) -> Result<()> {
+        self.db().execute(
+            "UPDATE tasks SET dispatch_args = ?2 WHERE id = ?1 AND status = 'waiting'",
+            params![id, args],
+        )?;
+        Ok(())
+    }
+
     pub fn update_task_dispatch_args(&self, id: &str, dispatch_args: &str) -> Result<()> {
         self.db().execute(
             "UPDATE tasks SET dispatch_args = ?1 WHERE id = ?2",

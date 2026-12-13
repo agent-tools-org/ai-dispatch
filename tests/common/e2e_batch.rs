@@ -168,3 +168,47 @@ const TWO_TASKS: &str = concat!(
     "agent = \"codex\"\n",
     "prompt = \"task B\"\n",
 );
+
+#[cfg(unix)]
+#[test]
+fn batch_retry_respects_external_lock_then_recovers_one_queued_fallback() {
+    let home = TempDir::new().unwrap();
+    let retry = || aid_cmd_in(home.path()).args(["batch", "retry", "wg-resume"]).output().unwrap();
+    assert!(retry().status.success());
+    let db = rusqlite::Connection::open(home.path().join("aid.db")).unwrap();
+    let agents = home.path().join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(agents.join("resume-peer.toml"), concat!(
+        "[agent]\nid = 'resume-peer'\ndisplay_name = 'Resume Peer'\n",
+        "command = '/bin/sh'\nprompt_mode = 'arg'\ninteractive_input = false\n",
+        "fixed_args = ['-c', 'echo resumed']\n",
+    )).unwrap();
+    let saved = serde_json::json!({
+        "dir": home.path(), "cascade": ["resume-peer"], "coordinated_fallback": "t-expired",
+        "read_only": true, "skills": ["__aid_no_skill__"]
+    });
+    db.execute(
+        "INSERT INTO tasks (id, agent, prompt, status, workgroup_id, pending_reason,
+                            created_at, dispatch_args)
+         VALUES ('t-expired', 'offline-primary', 'inspect', 'failed', 'wg-resume', 'wait_timeout', ?1, ?2)",
+        [chrono::Local::now().to_rfc3339(), saved.to_string()],
+    ).unwrap();
+    let lease = std::fs::File::open(home.path().join("batch-locks/wg-resume.lock")).unwrap();
+    lease.lock_shared().unwrap();
+    let blocked = retry();
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("wg-resume is busy"));
+    let count = || db.query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!(count(), 1);
+    drop(lease);
+    let resumed = retry();
+    assert!(resumed.status.success(), "{}", String::from_utf8_lossy(&resumed.stderr));
+    let child: String = db.query_row(
+        "SELECT id FROM tasks WHERE parent_task_id='t-expired' AND agent='resume-peer'",
+        [], |row| row.get(0),
+    ).unwrap();
+    let wait = aid_cmd_in(home.path()).args(["wait", &child, "--timeout", "15"]).output().unwrap();
+    assert!(wait.status.success(), "{}", String::from_utf8_lossy(&wait.stderr));
+    assert!(retry().status.success());
+    assert_eq!(count(), 2);
+}

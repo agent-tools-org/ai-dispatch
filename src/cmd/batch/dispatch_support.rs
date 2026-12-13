@@ -177,17 +177,7 @@ pub(crate) fn auto_fallback_args(
     } else {
         tasks.get(task_idx).and_then(|spec| spec.fallback.clone())
     };
-    if let Some(fallback) = fallback {
-        let Some((name, remaining)) =
-            available_fallback_after(task.agent_display_name(), Some(&fallback))?
-        else {
-            return Ok(None);
-        };
-        run::switch_agent(&mut args, name);
-        args.cascade = remaining;
-    } else if let Some(candidate) = run::advice_route::automatic_candidate(Some(store), &args) {
-        run::advice_route::apply_candidate(&mut args, &candidate);
-    } else {
+    if !apply_fallback_route(store, &mut args, fallback.as_deref())? {
         return Ok(None);
     }
     args.verify_retry_route(&task)?;
@@ -197,6 +187,26 @@ pub(crate) fn auto_fallback_args(
     args.background = true;
     args.announce = true;
     Ok(Some((task.agent_display_name().to_string(), args)))
+}
+
+/// Both live scheduling and interrupted timeout recovery consume one route.
+pub(super) fn apply_fallback_route(
+    store: &Store,
+    args: &mut run::RunArgs,
+    fallback: Option<&str>,
+) -> Result<bool> {
+    if fallback.is_some() {
+        let Some((name, remaining)) = available_fallback_after(&args.agent_name, fallback)? else {
+            return Ok(false);
+        };
+        run::switch_agent(args, name);
+        args.cascade = remaining;
+    } else if let Some(candidate) = run::advice_route::automatic_candidate(Some(store), args) {
+        run::advice_route::apply_candidate(args, &candidate);
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 /// Resolve cascade names the same way `aid run` does: custom agents are valid

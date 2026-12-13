@@ -87,11 +87,10 @@ pub(crate) fn retry_task_to_run_args(
     } else if task.pending_reason.as_deref() == Some(crate::types::PendingReason::WaitTimeout.as_str())
         && run_args.coordinated_fallback.as_ref() == Some(&task.id)
     {
-        let candidate = super::batch_dispatch_support::auto_fallback_args(store, task.id.as_str(), &[], 0)?;
-        let Some((_, recovered)) = candidate else {
+        let fallback = (!run_args.cascade.is_empty()).then(|| run_args.cascade.join(","));
+        if !super::batch_dispatch_support::apply_fallback_route(store, &mut run_args, fallback.as_deref())? {
             anyhow::bail!("No available fallback for {}. Retry later or specify --agent.", task.id);
-        };
-        run_args = recovered;
+        }
     } else {
         let (kind, custom) = crate::routing::rate_limit::resolve_agent(&run_args.agent_name);
         if crate::routing::rate_limit::is_rate_limited(&kind, custom)

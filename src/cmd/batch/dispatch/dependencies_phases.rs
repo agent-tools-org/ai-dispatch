@@ -2,7 +2,10 @@
 // Deps: parent DependencyRun and batch dispatch helpers.
 use super::*;
 use crate::types::TaskStatus;
-use super::super::super::{batch_types::CompletedTask, batch_validate::record_skipped_task};
+use super::super::super::{
+    batch_types::CompletedTask,
+    batch_validate::{failed_dependency, record_skipped_task},
+};
 
 impl DependencyRun<'_> {
     pub(super) async fn schedule(&mut self) -> Result<()> {
@@ -17,18 +20,25 @@ impl DependencyRun<'_> {
         Ok(())
     }
 
-    async fn dispatch_ready(&mut self) -> Result<bool> {
-        let ready = find_ready_tasks(
-            self.tasks, self.dependencies, &self.started, &mut self.outcomes, &self.triggered,
-        );
+    fn record_dependency_skips(&mut self) -> Result<bool> {
         let mut progressed = false;
         for (i, outcome) in self.outcomes.iter().enumerate() {
             if !self.started[i] && *outcome == Some(BatchTaskOutcome::Skipped) {
-                record_skipped_task(&self.store, &self.tasks[i], &self.waiting_ids[i])?;
+                let dep = failed_dependency(i, self.dependencies, &self.outcomes)
+                    .ok_or_else(|| anyhow::anyhow!("missing failed dependency for task {i}"))?;
+                record_skipped_task(&self.store, self.tasks, i, dep, &self.waiting_ids[i])?;
                 self.started[i] = true;
                 progressed = true;
             }
         }
+        Ok(progressed)
+    }
+
+    async fn dispatch_ready(&mut self) -> Result<bool> {
+        let ready = find_ready_tasks(
+            self.tasks, self.dependencies, &self.started, &mut self.outcomes, &self.triggered,
+        );
+        let mut progressed = self.record_dependency_skips()?;
         self.wait_tracker.observe_ready(&ready, chrono::Local::now());
         progressed |= self.expire_waiting()?;
         let limit = effective_max_active(

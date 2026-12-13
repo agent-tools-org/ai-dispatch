@@ -124,7 +124,14 @@ pub(super) fn pending_dependency(
         .copied()
         .find(|&dep_idx| outcomes[dep_idx].is_none())
 }
-pub(super) fn record_skipped_task(store: &Store, task: &batch::BatchTask, id: &str) -> Result<()> {
+pub(super) fn record_skipped_task(
+    store: &Store,
+    tasks: &[batch::BatchTask],
+    task_idx: usize,
+    dep_idx: usize,
+    id: &str,
+) -> Result<()> {
+    let task = &tasks[task_idx];
     let category = task.kind.unwrap_or_else(|| classifier::classify(
         &task.prompt,
         classifier::count_file_mentions(&task.prompt.trim().to_lowercase()),
@@ -134,7 +141,11 @@ pub(super) fn record_skipped_task(store: &Store, task: &batch::BatchTask, id: &s
         store.update_task_profile(id, crate::types::TaskProfileDeclaration {
             difficulty: task.difficulty, budget: task.budget, urgency: task.urgency, rigor: task.rigor,
         })?;
-        aid_info!("[batch] Skipping {id} because a dependency failed");
+        aid_info!(
+            "[batch] Skipping task {} ({id}) because dependency {} failed",
+            task_label(task, task_idx),
+            task_label(&tasks[dep_idx], dep_idx)
+        );
     }
     Ok(())
 }

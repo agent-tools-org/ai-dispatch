@@ -78,7 +78,7 @@ fn refuses_local_state_without_deleting_it() {
     assert_eq!(tree_snapshot(temp.path()), before);
 }
 
-fn tree_snapshot(root: &Path) -> Vec<(PathBuf, std::fs::FileType, Vec<u8>)> {
+pub(super) fn tree_snapshot(root: &Path) -> Vec<(PathBuf, std::fs::FileType, Vec<u8>)> {
     let mut snapshot = Vec::new();
     for entry in std::fs::read_dir(root).unwrap() {
         let entry = entry.unwrap();

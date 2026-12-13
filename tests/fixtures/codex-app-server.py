@@ -127,6 +127,22 @@ for raw in sys.stdin:
         if mode == "stderr-turn":
             print("synthetic turn diagnostic", file=sys.stderr, flush=True)
             sys.exit(1)
+        if mode == "write-state":
+            import fcntl
+
+            home = os.environ["CODEX_HOME"]
+            fd = os.open(home, os.O_RDONLY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            else:
+                raise AssertionError("missing shared mirror lock")
+            finally:
+                os.close(fd)
+            with open(os.path.join(home, "session_index.jsonl"), "x", encoding="utf-8") as state:
+                state.write("synthetic")
+            finish()
         if mode == "busy":
             send({"method":"item/started","params":{"item":{"type":"commandExecution","command":"busy"}}})
             subprocess.run([sys.executable,"-c","import time; end=time.monotonic()+2; "

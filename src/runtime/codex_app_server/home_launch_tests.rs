@@ -163,3 +163,26 @@ async fn local_non_symlink_entry_falls_back_to_exec() {
         );
     }
 }
+
+#[tokio::test]
+async fn adoption_holds_shared_lock_during_dispatch_and_releases_it_on_exit() {
+    for foreground in [false, true] {
+        let mut fixture = Fixture::new("write-state");
+        build(&mut fixture);
+        dispatch(&fixture, foreground).await;
+        assert_done(&fixture);
+        assert!(!fallback(&fixture));
+        let local = fixture.home.path().join("codex-home/session_index.jsonl");
+        assert_eq!(std::fs::read_to_string(&local).unwrap(), "synthetic");
+        assert!(!local.is_symlink());
+        next_task(&mut fixture);
+        build(&mut fixture);
+        fixture.command.env("AID_FAKE_MODE", "complete");
+        dispatch(&fixture, foreground).await;
+        assert_done(&fixture);
+        assert!(!fallback(&fixture));
+        assert!(local.is_symlink());
+        let shared = fixture.home.path().join("real-codex/session_index.jsonl");
+        assert_eq!(std::fs::read_to_string(shared).unwrap(), "synthetic");
+    }
+}

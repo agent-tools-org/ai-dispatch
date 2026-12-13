@@ -5,11 +5,14 @@ return `policy_unsupported` with `schema_upgrade_required`; open a normal comman
 
 Caller-owned Codex runs require `sessions/` and `state_5.sqlite` in the real `CODEX_HOME`.
 If missing, start `codex app-server` once (or run Codex once) with `CODEX_HOME=<real>`.
-The aid Codex mirror must contain no local non-symlink state outside `config.toml*`.
-A refusal lists all such entries and the actual mirror and real home paths. With no aid Codex
-run active, move those entries from the mirror into the real `CODEX_HOME`, or run Codex once
-directly with that `CODEX_HOME` before using aid. aid never moves, deletes or adopts local
-state automatically; regular mirror `config.toml*` files are removed as before.
+Each isolated Codex app-server holds a shared lock on the mirror for its lifetime.
+At startup, aid can move new regular state files into the real home and link them back
+only with an exclusive lock. This requires both homes to be on the same filesystem.
+If another run holds the mirror, retry after it exits. If a destination already exists,
+inspect both versions before reconciling them. Never overwrite a database or mix its journals.
+Local directories, special files, credentials and instruction files require manual review.
+Regular mirror `config.toml*` files are discarded and never copied to the real home.
+Stop older aid processes using this mirror before upgrading. They do not hold this lock.
 
 Discover support with `aid capabilities --json`; require protocol `aid.execution/1` and
 `policies.caller-owned.version` equal to 1 before submitting:

@@ -2,10 +2,14 @@
 // Idempotently mirrors top-level entries under AID_HOME without deleting session paths.
 
 use anyhow::{Context, Result};
+use std::fs::File;
 use std::path::{Path, PathBuf};
+
+mod adoption;
 
 pub(super) struct Home {
     pub path: PathBuf,
+    lease: File,
 }
 
 impl Home {
@@ -28,8 +32,23 @@ impl Home {
             path.canonicalize()? != real,
             "Codex mirror must differ from real home"
         );
-        let home = Self { path };
+        // Serialize short refreshes, including the exclusive-to-shared transition.
+        // The parent directory lock is released before the app-server starts.
+        let setup = File::open(aid_dir)?;
+        setup.lock()?;
+        let lease = File::open(&path)?;
+        let home = Self { path, lease };
+        let exclusive = home.reconcile(&real)?;
         home.refresh(&real)?;
+        home.link_entries(&real)?;
+        if exclusive {
+            home.lease.unlock()?;
+            home.lease.lock_shared()?;
+        }
+        Ok(home)
+    }
+
+    fn link_entries(&self, real: &Path) -> Result<()> {
         for entry in std::fs::read_dir(real)? {
             let entry = entry?;
             let name = entry.file_name();
@@ -37,11 +56,11 @@ impl Home {
                 continue;
             }
             #[cfg(unix)]
-            match std::os::unix::fs::symlink(entry.path(), home.path.join(&name)) {
+            match std::os::unix::fs::symlink(entry.path(), self.path.join(&name)) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     anyhow::ensure!(
-                        std::fs::read_link(home.path.join(name))? == entry.path(),
+                        std::fs::read_link(self.path.join(name))? == entry.path(),
                         "Codex mirror entry points at a different home"
                     );
                 }
@@ -50,39 +69,10 @@ impl Home {
             #[cfg(not(unix))]
             anyhow::bail!("Codex app-server home isolation requires Unix symlinks");
         }
-        Ok(home)
-    }
-
-    fn refuse_local_state(&self, real: &Path) -> Result<()> {
-        let mut local = Vec::new();
-        for entry in std::fs::read_dir(&self.path)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            if !name.to_string_lossy().starts_with("config.toml")
-                && !entry.file_type()?.is_symlink()
-            {
-                local.push(name);
-            }
-        }
-        local.sort();
-        anyhow::ensure!(
-            local.is_empty(),
-            "Codex mirror contains local state invisible to the real home: {}. \
-             With no aid Codex run active, move these entries from {} into {}, \
-             or run Codex once directly with that CODEX_HOME before using aid.",
-            local
-                .iter()
-                .map(|name| name.to_string_lossy())
-                .collect::<Vec<_>>()
-                .join(", "),
-            self.path.display(),
-            real.display()
-        );
         Ok(())
     }
 
     fn refresh(&self, real: &Path) -> Result<()> {
-        self.refuse_local_state(real)?;
         for entry in std::fs::read_dir(&self.path)? {
             let entry = entry?;
             let name = entry.file_name();
@@ -140,3 +130,6 @@ mod dispatch_tests;
 #[cfg(test)]
 #[path = "home_launch_tests.rs"]
 mod launch_tests;
+
+#[cfg(test)]
+mod adoption_tests;

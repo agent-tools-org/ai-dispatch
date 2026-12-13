@@ -115,7 +115,8 @@ fn failed(args: &Run<'_>, reason: &str) -> Result<CompletionInfo> {
 }
 
 fn run_inner(args: &Run<'_>) -> Result<Option<CompletionInfo>> {
-    let mut launch = prepare(args)?;
+    // Drop the mirror lease after the RPC child, including failed startup and early returns.
+    let (mut launch, _home) = prepare(args)?;
     let rpc = spawn(args, &mut launch)?;
     let active = control::Active::starting(args.task.as_str(), rpc.pid())?;
     let mut turn = turn::Turn::new(args, rpc)?;
@@ -136,14 +137,14 @@ fn run_inner(args: &Run<'_>) -> Result<Option<CompletionInfo>> {
     result
 }
 
-fn prepare(args: &Run<'_>) -> Result<command::Launch> {
+fn prepare(args: &Run<'_>) -> Result<(command::Launch, Option<home::Home>)> {
     let mut launch = command::translate(args.command)?;
     std::fs::create_dir_all(crate::support::paths::task_dir(args.task.as_str()))?;
-    if launch.isolated {
-        let home = home::Home::for_command(args.command)?;
-        launch.command.env("CODEX_HOME", home.path);
+    let home = launch.isolated.then(|| home::Home::for_command(args.command)).transpose()?;
+    if let Some(mirror) = &home {
+        launch.command.env("CODEX_HOME", &mirror.path);
     }
-    Ok(launch)
+    Ok((launch, home))
 }
 
 fn spawn(args: &Run<'_>, launch: &mut command::Launch) -> Result<io::Rpc> {

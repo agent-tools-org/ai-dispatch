@@ -113,7 +113,7 @@ Confirmed at `c944e3ed` with both disabled settlement checks. While a shell veri
 blocked on a file, a direct database read returned `done` and a separate `aid accept`
 process accepted the task. Both checks failed before the verifier was released.
 
-The agent exit transaction now keeps a writable task with configured verification in
+For default runs the agent exit transaction keeps a writable task with configured verification in
 `running` with reason `verifying`. Agent usage and exit information are persisted immediately.
 A failed verification moves directly to `failed`. Other recorded outcomes retain their
 existing classifications. Subsequent delivery checks can still refine a provisional success.
@@ -125,3 +125,14 @@ could change a verifying task to `stalled` and prevent its result from settling.
 now checks the older row shape, and a conditional status write protects the verifier from
 stale agent controls. A user stop or worker failure can still win. Live verification uses
 its own deadline while the worker hard cap and dead-worker recovery remain in effect.
+
+Caller-owned executions have a distinct receipt contract. Three lifecycle tests showed that
+deferring their task status broke the required terminal-but-unsettled window. They keep the
+agent exit status and a separate worker settlement indicator. The acceptance check covers
+both this window and older workers. A stopped parent still reports an explicit refusal if a
+late verification failure requests a retry.
+
+The default shell evidence test previously expected `done` while the verifier was blocked,
+contradicting the settlement test. It now checks the active status, pending verification,
+reason, agent exit code and absent completion timestamp, then the final status and evidence
+for both verifier exit paths.

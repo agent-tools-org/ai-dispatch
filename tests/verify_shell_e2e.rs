@@ -191,7 +191,7 @@ fn background_verify_persists_success_and_failure_evidence() {
             .unwrap();
         assert!(output.status.success(), "{output:?}");
         harness.wait_verifier_holding();
-        assert_provisional_done(&harness, id);
+        assert_verification_in_progress(&harness, id);
         harness.release(code);
         let settled = harness
             .aid()
@@ -203,6 +203,8 @@ fn background_verify_persists_success_and_failure_evidence() {
             Some(if code == 0 { 0 } else { 1 }),
             "{settled:?}"
         );
+        let expected = if code == 0 { "done" } else { "failed" };
+        assert_eq!(harness.status(id).as_deref(), Some(expected));
         assert_verify_evidence(&harness, id, &command, code);
     }
 }
@@ -232,16 +234,17 @@ fn assert_verify_evidence(harness: &Harness, id: &str, command: &str, code: i32)
     );
 }
 
-fn assert_provisional_done(harness: &Harness, id: &str) {
+fn assert_verification_in_progress(harness: &Harness, id: &str) {
     let db = rusqlite::Connection::open(harness.home().join("aid.db")).unwrap();
-    let state: (String, String, Option<String>) = db
+    let state: (String, String, Option<String>, String, i32) = db
         .query_row(
-            "SELECT status, verify_status, completed_at FROM tasks WHERE id = ?1",
+            "SELECT status, verify_status, completed_at, pending_reason, exit_code
+             FROM tasks WHERE id = ?1",
             [id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )
         .unwrap();
-    assert_eq!(state, ("done".into(), "pending".into(), None));
+    assert_eq!(state, ("running".into(), "pending".into(), None, "verifying".into(), 0));
     let finished: i64 = db
         .query_row(
             "SELECT count(*) FROM events WHERE task_id = ?1

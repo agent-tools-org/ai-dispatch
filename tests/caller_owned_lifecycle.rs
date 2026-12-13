@@ -19,9 +19,13 @@ fn terminal_status_does_not_satisfy_settlement_wait() {
     let h = Harness::new(SUCCESS);
     let id = "t-terminal-window";
     let early = h.terminal_window(id);
+    let refused = bounded(h.aid().args(["accept", id]));
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("not complete"));
     h.assert_rows(id, 1);
     h.release();
     let late = h.settled(id);
+    assert!(bounded(h.aid().args(["accept", id])).status.success());
     assert!(late["revision"].as_u64().unwrap() > early["revision"].as_u64().unwrap());
     h.assert_rows(id, 1);
 }

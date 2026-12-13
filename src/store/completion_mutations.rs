@@ -21,12 +21,12 @@ impl Store {
         let tx = conn.unchecked_transaction()?;
         let now = Local::now().to_rfc3339();
         let rows = tx.execute(
-            // Persist agent telemetry immediately. Keep verified runs active until the
-            // verifier reports a result, without exposing an intermediate success.
+            // Caller-owned receipts expose agent exit separately from worker settlement.
             "UPDATE tasks SET
-             status = CASE WHEN ?1 = 'done' AND verify IS NOT NULL AND read_only = 0
-                           THEN 'running' ELSE ?1 END,
-             pending_reason = CASE WHEN ?1 = 'done' AND verify IS NOT NULL AND read_only = 0
+             status = CASE WHEN ?1 = 'done' AND execution_policy IS NULL
+                           AND verify IS NOT NULL AND read_only = 0 THEN 'running' ELSE ?1 END,
+             pending_reason = CASE WHEN ?1 = 'done' AND execution_policy IS NULL
+                                   AND verify IS NOT NULL AND read_only = 0
                                    THEN 'verifying' ELSE pending_reason END,
              tokens = COALESCE(?2, tokens), duration_ms = ?3,
              completed_at = CASE WHEN ?1 = 'done' THEN NULL ELSE ?4 END,
@@ -34,7 +34,8 @@ impl Store {
              attribution_source = COALESCE(?9, attribution_source),
              cost_usd = COALESCE(?6, cost_usd), exit_code = ?7
              WHERE id = ?8 AND pending_reason IS NOT 'verifying'
-             AND NOT (status = 'done' AND ?1 = 'done' AND verify IS NOT NULL AND read_only = 0)
+             AND NOT (status = 'done' AND ?1 = 'done' AND execution_policy IS NULL
+                      AND verify IS NOT NULL AND read_only = 0)
              AND (status NOT IN ('done', 'failed', 'stopped', 'skipped', 'merged')
                   OR (status = 'done' AND completed_at IS NULL))",
             params![

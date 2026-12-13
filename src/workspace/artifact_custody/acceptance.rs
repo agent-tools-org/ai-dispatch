@@ -105,7 +105,7 @@ fn terminal_task(store: &Store, task_id: &str) -> Result<crate::types::Task> {
     let task = store
         .get_task(task_id)?
         .with_context(|| format!("Task not found: {task_id}"))?;
-    // Older workers published an unsealed success before running the verifier.
+    // Caller-owned and older workers expose agent success before verification finishes.
     let pending_verify = task.status == TaskStatus::Done
         && task.completed_at.is_none()
         && task.verify_status == VerifyStatus::Pending

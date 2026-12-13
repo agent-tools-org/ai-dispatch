@@ -1,3 +1,15 @@
+## v11.18.2 (2026-12-13)
+- Wait for verification before reporting success on standard runs and accepting task artifacts.
+- Keep caller-owned task receipts separate from worker settlement and respect stops during verification.
+- Follow explicit batch fallback chains and report the final attempt when waiting for a batch.
+- Prevent duplicate retries in busy workgroups and preserve task IDs when dependencies are skipped.
+- Keep queue time separate from worker execution limits and recover failed launches without blocking peers.
+- Resume interrupted Codex mirror adoption while preserving conflicting state files.
+- Keep links and anchors intact in project guidance and avoid conflicting Codex instructions on read-only runs.
+- Reduce queue polling costs and avoid loading expanded prompts for worker checks and model advice.
+- Stream event history for waiting prompts and worker activity checks.
+
+
 ## v11.18.1 (2026-12-13)
 - Adopt new Codex state files when the mirror is idle and preserve conflicting files.
 - Keep a shared mirror lock through app-server shutdown and refuse adoption during active runs.

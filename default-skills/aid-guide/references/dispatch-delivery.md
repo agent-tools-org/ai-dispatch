@@ -273,6 +273,15 @@ not demote. A foreground `aid run` exits 0 only for success outcomes; all other
 outcomes use a non-zero exit. Do not read `Done` or `Merged` as success without
 checking the outcome.
 
+After a successful agent exit, a default writable task with configured verification
+stays `running` with `pending_reason = verifying` until verification returns. Use
+`aid wait` for the outcome. There is no agent to nudge with `aid unstick` during this
+phase. You can still stop the task. A late verifier cannot reverse a stop or failure.
+
+Caller-owned receipts can show a terminal task while the worker is still verifying.
+Wait for `settled: true` in the receipt. `aid accept` refuses an unsealed success
+with pending verification, including one recorded by an older worker.
+
 When `aid wait` observes `verify_status = pending`, it
 continues waiting for verification, bounded by the verification timeout. Once
 the task settles, either command returns non-zero if the outcome is not a

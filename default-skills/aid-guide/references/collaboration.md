@@ -27,6 +27,15 @@ Useful controls:
 - `--yes` or `--no-prompt` supports non-interactive automation.
 - `--var key=value` supplies batch interpolation variables.
 
+With `--wait`, follow the final attempt for each task. Dependencies wait for the
+parent's verification and any authorized fallback attempts. A skipped dependency
+keeps the task ID reserved for it. Time spent waiting for a slot does not consume
+the worker's execution budget.
+
+Run `aid batch retry` after the batch coordinator finishes. If the workgroup is busy,
+wait for the active batch or retry to finish before trying again. Retries skip
+attempts already superseded by a fallback.
+
 The batch coordinator's failed-task fallback is authorized per task by its own
 `fallback` list (including an inherited `[defaults] fallback`). A sibling's fallback
 never authorizes another task. Set `[defaults] auto_fallback = true` explicitly to

@@ -1,3 +1,10 @@
+## v11.19.0 (2026-12-15)
+- Review known tasks with `aid show <id> --summary --brief` and recover the request with `--context`.
+- Read seven status fields with `--json --brief` without collecting events, reports or a live diff.
+- Locate test counts, source references and possible failures with `--output --focus tests|locations|failures`.
+- Update the bundled guide and generated project instructions with compact review examples.
+
+
 ## v11.18.2 (2026-12-13)
 - Wait for verification before reporting success on standard runs and accepting task artifacts.
 - Keep caller-owned task receipts separate from worker settlement and respect stops during verification.

@@ -130,11 +130,13 @@ that cease to be true instead of silently overwriting history.
 
 ## Batch review and acceptance
 
-Review each task independently, even when the group succeeds:
+Review each task independently, even when the group succeeds. Check the outcome
+first. Use the compact summary if you already know that member's request.
 
 ```bash
 aid group summary <group-id>
-aid show <task-id> --summary
+aid show <task-id> --json --brief
+aid show <task-id> --summary --brief
 aid show <task-id> --diff
 aid accept <task-id>
 aid gc --task <task-id>

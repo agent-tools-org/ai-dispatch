@@ -17,6 +17,28 @@ aid show <task-id> --output --full
 aid tree <task-id>
 ```
 
+### Compact views
+
+When you already have the request, `aid show <task-id> --summary --brief` replaces
+it with the command to retrieve it. Route, status, verification tags, audit information,
+diff statistics and the conclusion appear under the same conditions as in `--summary`.
+
+For polling, `aid show <task-id> --json --brief` returns only `id`, `status`, `outcome`,
+`verify_status`, `delivery_assessment`, `final_head_sha` and `audit_verdict`. Check
+`outcome` even when `status` is `done`. Use plain `--json` for the execution receipt,
+events, diff and output. The final commit can differ from the tested commit.
+
+Use `aid show <task-id> --output --focus tests` for counts such as `12 passed`.
+Choose `locations` for references like `src/lib.rs:47` or `failures` for possible
+problems such as errors, timeouts and P0/P1 findings. Matches include one line
+on either side, with line numbers and an omitted-line count. Overlapping windows
+appear once. If no lines match or the excerpt would be as large as the report,
+the full report is returned. A missing report produces a notice without a log fallback.
+These filters are textual hints. Check `--output --full` before drawing conclusions.
+Use `--focus` separately from `--full` and `--brief`.
+
+### Inspect task history
+
 `--start-commit` follows every `parent_task_id` link to the root of the chain and
 prints the root's recorded `start_sha` as exactly one full commit id and newline,
 resolved in this task's repository. There is no retry marker: a non-retry child

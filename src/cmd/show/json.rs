@@ -25,6 +25,19 @@ struct TaskJson {
     backup_url: Option<String>,
 }
 
+/// Return stored status without collecting events, report content or a live diff.
+pub(super) fn brief_task_json(task: &Task) -> Result<String> {
+    Ok(serde_json::to_string(&json!({
+        "id": task.id.as_str(),
+        "status": task.status.as_str(),
+        "outcome": task.outcome().as_str(),
+        "verify_status": task.verify_status.as_str(),
+        "delivery_assessment": task.delivery_assessment().map(|value| value.as_str()),
+        "final_head_sha": task.final_head_sha,
+        "audit_verdict": task.audit_verdict,
+    }))?)
+}
+
 /// Serialize task as JSON with events and metrics.
 pub(super) fn task_json(store: &Arc<Store>, task_id: &str) -> Result<String> {
     let task = load_task(store, task_id)?;

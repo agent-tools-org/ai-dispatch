@@ -62,7 +62,8 @@ already knows, which puts these responsibilities on the caller:
 3. Inspect live state before proposing a mutating command:
    - `aid --version`
    - `aid board`
-   - `aid show <task>`
+   - `aid show <task> --json --brief` for outcome, verification and delivery.
+     Use plain `--json` when you need the execution receipt or event history.
 4. Explain the next safe command and its expected state transition.
 5. Never equate agent completion, `Done`, or `Merged` with task success or
    principal acceptance. Read `TaskStatus` for lifecycle/integration and
@@ -96,12 +97,20 @@ already knows, which puts these responsibilities on the caller:
 
 ## Default workflow
 
+If you dispatched the task and still know its request, start with the compact
+summary. For a handoff, use `--summary` or recover the original and resolved
+prompts with `--context`. For a specific report question, run
+`aid show <task-id> --output --focus tests` for counts, `locations` for source
+references or `failures` for possible problems. A miss returns the full report.
+Check the diff and relevant full evidence before acceptance. A keyword match
+alone cannot establish the outcome.
+
 ```bash
 aid setup
 aid project init
 aid run codex "Implement the change" --worktree feat/change --dir . --verify --bg
 aid watch <task-id>
-aid show <task-id> --summary
+aid show <task-id> --summary --brief
 aid show <task-id> --diff
 aid show <task-id> --patch
 aid accept <task-id>

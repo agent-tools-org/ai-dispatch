@@ -9,6 +9,9 @@ embeds the receipt as `execution`. See [caller-owned execution](caller-owned.md)
 Use this index to select a command. Run `aid <command> --help` for its complete
 current arguments.
 
+For [compact task views](task-operations.md#compact-views), use `aid show <ID> --summary --brief`,
+`--json --brief` for status fields alone, or `--output --focus` with `tests`, `locations` or `failures`.
+
 ## Dispatch and execution
 
 | Command | Purpose |

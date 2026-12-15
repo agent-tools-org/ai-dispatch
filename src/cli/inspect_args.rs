@@ -2,7 +2,17 @@
 // Exports Show, Board, Watch, Wait, Export, Tree, Usage, Cost, Stats and Changelog Args structs.
 // Depends on clap derive.
 
-use clap::{ArgGroup, Args};
+use clap::{ArgGroup, Args, ValueEnum};
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum OutputFocus {
+    /// Reported test counts, including passes, failures and skips.
+    Tests,
+    /// Source file references with line numbers.
+    Locations,
+    /// Error, failure, timeout and high-severity lines.
+    Failures,
+}
 
 #[derive(Args)]
 #[command(group(
@@ -15,6 +25,9 @@ use clap::{ArgGroup, Args};
   aid show t-1234 --diff       # What this task changed (start_sha..HEAD)
   aid show t-1234 --diff --branch # Every change on the task's branch
   aid show t-1234 --events     # Events only
+  aid show t-1234 --summary --brief # Review without the original request
+  aid show t-1234 --json --brief # Status, outcome, verification, delivery, HEAD and audit
+  aid show t-1234 --output --focus tests # Test counts and adjacent report lines
   aid show t-1234 --output     # Task output (truncated)
   aid show t-1234 --output --full # Complete output
   aid show t-1234 --transcript # Raw complete agent transcript
@@ -44,13 +57,20 @@ pub struct ShowArgs {
     pub branch: bool,
     #[arg(long)]
     pub output: bool,
+    // Clap can waive a requirement when another mode conflicts with the required flag.
+    #[arg(long, value_enum, requires = "output",
+        conflicts_with_all = ["events", "context", "diff", "patch", "start_commit", "summary",
+            "file", "branch", "result", "transcript", "full", "brief", "explain", "log", "json"],
+        help = "Select report lines with neighbors. Return the full report if nothing matches")]
+    pub focus: Option<OutputFocus>,
     #[arg(long)]
     pub transcript: bool,
     #[arg(long)]
     pub result: bool,
     #[arg(long)]
     pub full: bool,
-    #[arg(long, conflicts_with = "full")]
+    #[arg(long, conflicts_with = "full",
+        help = "Omit the request in --summary, return only status fields in --json, or shorten --output")]
     pub brief: bool,
     #[arg(long)]
     pub explain: bool,

@@ -58,7 +58,10 @@ fn generate_aid_section(config: &ProjectConfig) -> String {
     lines.push(String::new());
     lines.push("### Usage".to_string());
     lines.push("- Dispatch work: `aid run <agent> \"<prompt>\" --dir .`".to_string());
-    lines.push("- Review output: `aid show <id> --diff`".to_string());
+    lines.push("- Check outcome and verification with `aid show <id> --json --brief`.".to_string());
+    lines.push("- If you know the request, use `aid show <id> --summary --brief`.".to_string());
+    lines.push("- Try `aid show <id> --output --focus tests`, `locations` or `failures`.".into());
+    lines.push("- Review `aid show <id> --diff` and `--output --full` before acceptance.".into());
     lines.push("- Batch dispatch: `aid batch <file> --parallel`".to_string());
     lines.push("- Project config: `.aid/project.toml`".to_string());
     lines.push(String::new());

@@ -220,9 +220,11 @@ shared one.
 
 ```bash
 aid wait <task-id>
-aid show <task-id> --summary
+aid show <task-id> --summary --brief
 aid show <task-id> --diff
 aid show <task-id> --result
 ```
 
-Agent success and verification are evidence for review, not acceptance.
+Use the full `--summary` if you need the request again. Locate reported counts
+with `--output --focus tests` and confirm them against the verification result.
+Review the delivered artifact before accepting it.

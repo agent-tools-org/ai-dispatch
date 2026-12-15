@@ -1,5 +1,5 @@
 // aid CLI display-oriented dispatch handlers.
-// Implements benchmark, watch, board, show, export, and related wrappers.
+// Implements benchmark, watch, board, export, and related wrappers.
 
 use super::resolve_group;
 use crate::cli::AgentCommands;
@@ -164,54 +164,4 @@ pub(super) fn clean(
 
 pub(super) fn doctor(store: Arc<store::Store>, apply: bool) -> Result<()> {
     cmd::doctor::run(&store, apply)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn show(
-    store: Arc<store::Store>,
-    task_id: String,
-    events: bool,
-    context: bool,
-    diff: bool,
-    patch: bool,
-    start_commit: bool,
-    summary: bool,
-    file: Option<String>,
-    branch: bool,
-    output: bool,
-    result: bool,
-    transcript: bool,
-    full: bool,
-    brief: bool,
-    explain: bool,
-    log: bool,
-    json: bool,
-    agent: Option<String>,
-    model: Option<String>,
-) -> Result<()> {
-    cmd::show::run(
-        store,
-        cmd::show::ShowArgs {
-            task_id,
-            events,
-            context,
-            diff,
-            patch,
-            start_commit,
-            summary,
-            file,
-            branch,
-            output,
-            result,
-            transcript,
-            full,
-            brief,
-            explain,
-            log,
-            json,
-            agent,
-            model,
-        },
-    )
-    .await
 }

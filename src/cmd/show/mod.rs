@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::cli::inspect_args::ShowArgs;
 use crate::cmd;
 use crate::store::Store;
 use crate::types::{Task, TaskStatus};
@@ -24,6 +25,7 @@ pub use show_output::{
 };
 pub(crate) use show_output::{missing_owned_output_absence, owned_output_path};
 
+mod focus;
 mod patch;
 mod text;
 use text::*;
@@ -42,28 +44,6 @@ use show_helpers::{
     task_has_changes,
 };
 use show_json::task_json;
-
-pub struct ShowArgs {
-    pub task_id: String,
-    pub events: bool,
-    pub context: bool,
-    pub diff: bool,
-    pub patch: bool,
-    pub start_commit: bool,
-    pub summary: bool,
-    pub file: Option<String>,
-    pub branch: bool,
-    pub output: bool,
-    pub result: bool,
-    pub transcript: bool,
-    pub full: bool,
-    pub brief: bool,
-    pub explain: bool,
-    pub log: bool,
-    pub json: bool,
-    pub agent: Option<String>,
-    pub model: Option<String>,
-}
 
 #[derive(Clone, Copy)]
 pub enum ShowMode {
@@ -90,7 +70,11 @@ pub async fn run(store: Arc<Store>, args: ShowArgs) -> Result<()> {
         return Ok(());
     }
     if args.json {
-        let text = task_json(&store, &args.task_id)?;
+        let text = if args.brief {
+            show_json::brief_task_json(&load_task(&store, &args.task_id)?)?
+        } else {
+            task_json(&store, &args.task_id)?
+        };
         println!("{text}");
         return Ok(());
     }
@@ -104,7 +88,7 @@ pub async fn run(store: Arc<Store>, args: ShowArgs) -> Result<()> {
     }
     let mode = selected_mode(&args);
     let task = load_task(&store, &args.task_id)?;
-    let text = render_selected_mode(&store, &args, mode)?;
+    let text = render_selected_mode(&store, &task, &args, mode)?;
     print!("{text}");
     if matches!(mode, ShowMode::Diff) {
         aid_hint!(
@@ -198,8 +182,17 @@ fn selected_mode(args: &ShowArgs) -> ShowMode {
     }
 }
 
-fn render_selected_mode(store: &Arc<Store>, args: &ShowArgs, mode: ShowMode) -> Result<String> {
-    Ok(if matches!(mode, ShowMode::Events) {
+fn render_selected_mode(
+    store: &Arc<Store>,
+    task: &Task,
+    args: &ShowArgs,
+    mode: ShowMode,
+) -> Result<String> {
+    Ok(if let Some(filter) = args.focus {
+        focus::render(store, task, filter)
+    } else if matches!(mode, ShowMode::Summary) {
+        render_summary(store, task, args.brief)
+    } else if matches!(mode, ShowMode::Events) {
         events_text(store, &args.task_id, args.full)?
     } else if matches!(mode, ShowMode::Output) {
         render_output_text(store, &args.task_id, args.full, args.brief)?

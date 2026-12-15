@@ -84,6 +84,13 @@ aid show t-1234 --diff
 aid show t-1234 --output
 ```
 
+If you already know the request, use `aid show t-1234 --summary --brief` to
+skip it, or `aid show t-1234 --json --brief` for seven status fields. For a
+specific question, `aid show t-1234 --output --focus tests` shows test counts
+with surrounding lines. Use `locations` for source references or `failures`
+for possible problems. Read the [full report](default-skills/aid-guide/references/task-operations.md)
+with `--output --full` when you need the surrounding argument.
+
 A completed task is not proof of success. `Verified` and `Delivered` are successful
 outcomes; `Unverified` is inconclusive, and `Broken` means verification failed.
 Read the evidence before deciding whether to integrate and accept the artifact.

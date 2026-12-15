@@ -26,6 +26,19 @@ fn conflicting_show_modes_are_rejected() {
 }
 
 #[test]
+fn focus_cannot_be_silently_ignored_by_another_mode() {
+    for flag in [
+        "--events", "--context", "--diff", "--patch", "--start-commit", "--summary",
+        "--branch", "--result", "--transcript", "--explain", "--log", "--json",
+    ] {
+        let err = Cli::try_parse_from(["aid", "show", "t-1234", flag, "--focus", "tests"])
+            .err()
+            .expect("an incompatible mode must reject --focus");
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict, "{flag}");
+    }
+}
+
+#[test]
 fn show_patch_parses_and_conflicts_with_other_modes() {
     let cli = Cli::try_parse_from(["aid", "show", "t-1234", "--patch"]).unwrap();
     assert!(matches!(cli.command,

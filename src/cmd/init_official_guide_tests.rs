@@ -18,7 +18,6 @@ const UNDOCUMENTED_FLAGS: &[&str] = &[
     "--as-of",
     "--auto",
     "--base",
-    "--brief",
     "--category",
     "--checks",
     "--confidence",

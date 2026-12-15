@@ -210,7 +210,10 @@ aid show <task-id> --diff            # full diff (code tasks)
 aid show <task-id> --output          # agent messages (truncated)
 aid show <task-id> --output --full   # complete untruncated output
 aid show <task-id> --log --full      # complete raw log
-aid show <task-id> --summary         # one-line status + conclusion
+aid show <task-id> --summary         # review with the original request
+aid show <task-id> --summary --brief # review when the request is known
+aid show <task-id> --json --brief    # outcome, verification and delivery
+aid show <task-id> --output --focus tests # test counts and neighbors, also locations or failures
 aid show <task-id> --context         # original + resolved prompt
 aid show <task-id> --explain         # AI-generated explanation of changes
 aid show <task-id> --json            # machine-readable JSON
@@ -396,7 +399,10 @@ Use `aid run` to dispatch coding tasks to AI agents instead of writing code dire
 
 ### Usage
 - Dispatch work: `aid run <agent> "<prompt>" --dir .`
-- Review output: `aid show <id> --diff`
+- Check outcome and verification with `aid show <id> --json --brief`.
+- If you know the request, use `aid show <id> --summary --brief`.
+- Try `aid show <id> --output --focus tests`, `locations` or `failures`.
+- Review `aid show <id> --diff` and `--output --full` before acceptance.
 - Batch dispatch: `aid batch <file> --parallel`
 - Project config: `.aid/project.toml`
 

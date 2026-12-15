@@ -155,7 +155,11 @@ pub(super) fn show_status_label(task: &Task) -> &'static str {
 
 pub fn summary_text(store: &Arc<Store>, task_id: &str) -> Result<String> {
     let task = load_task(store, task_id)?;
-    let mut out = summary_header(&task);
+    Ok(render_summary(store, &task, false))
+}
+
+pub(super) fn render_summary(store: &Store, task: &Task, brief: bool) -> String {
+    let mut out = summary_header(task, brief);
     let mut live_dirty = false;
     if let Some(ref wt_path) = task.worktree_path
         && Path::new(wt_path).exists()
@@ -195,14 +199,14 @@ pub fn summary_text(store: &Arc<Store>, task_id: &str) -> Result<String> {
     }
 
     if !out.contains("--- Diff Stat ---") || out.contains("(no changes detected)") {
-        if let Some(conclusion) = completion_conclusion(store.as_ref(), task.id.as_str()) {
+        if let Some(conclusion) = completion_conclusion(store, task.id.as_str()) {
             out.push_str("\nConclusion: ");
             out.push_str(&conclusion);
             out.push('\n');
         }
     }
 
-    Ok(out)
+    out
 }
 
 pub fn context_text(store: &Arc<Store>, task_id: &str) -> Result<String> {
@@ -223,15 +227,18 @@ pub fn context_text(store: &Arc<Store>, task_id: &str) -> Result<String> {
     Ok(out)
 }
 
-fn summary_header(task: &Task) -> String {
-    let mut out = String::new();
-    out.push_str(&format!("=== Review: {} ===\n", task.id));
-    out.push_str(&format!(
-        "Route: {}  Status: {}  Prompt: {}\n",
+fn summary_header(task: &Task, brief: bool) -> String {
+    let mut out = format!(
+        "=== Review: {} ===\nRoute: {}  Status: {}  ",
+        task.id,
         task.display_route(),
         human_status(task),
-        task.prompt,
-    ));
+    );
+    if brief {
+        out.push_str(&format!("Brief: aid show {} --context\n", task.id));
+    } else {
+        out.push_str(&format!("Prompt: {}\n", task.prompt));
+    }
     if let Some(verdict) = task.audit_verdict.as_deref() {
         out.push_str("Audit: ");
         out.push_str(verdict);
